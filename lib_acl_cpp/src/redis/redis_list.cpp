@@ -393,7 +393,7 @@ bool redis_list::bpop(const char* cmd, const std::vector<const char*>& keys,
 	lens[i] = strlen(args[i]);
 
 	build_request(argc, args, lens);
-	return bpop(result);
+	return bpop(result, timeout);
 }
 
 bool redis_list::bpop(const char* cmd, const std::vector<string>& keys,
@@ -420,12 +420,12 @@ bool redis_list::bpop(const char* cmd, const std::vector<string>& keys,
 	lens[i] = strlen(args[i]);
 
 	build_request(argc, args, lens);
-	return bpop(result);
+	return bpop(result, timeout);
 }
 
-bool redis_list::bpop(std::pair<string, string>& out)
+bool redis_list::bpop(std::pair<string, string>& out, int timeout)
 {
-	int rw_timeout = -1;
+	int rw_timeout = timeout > 0 ? timeout  + 1 : -1;
 	const redis_result* result = run(0, &rw_timeout);
 	if (result == NULL)
 		return false;
