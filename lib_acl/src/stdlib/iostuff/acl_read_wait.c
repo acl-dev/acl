@@ -289,6 +289,7 @@ static void set_poll4read(acl_poll_fn fn)
 void acl_set_poll(acl_poll_fn fn)
 {
 	set_poll4read(fn);
+	set_poll4write(fn);
 }
 
 int acl_read_poll_wait(ACL_SOCKET fd, int delay)
