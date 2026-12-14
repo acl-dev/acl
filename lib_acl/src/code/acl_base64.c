@@ -106,7 +106,7 @@ int acl_base64_decode(const char *in, char **pptr_in)
 	while (in_end - code >= 4 && (x = (*code++)) != 0) {
 		if (x > 127 || (x = un_b64_tab[x]) == 255)
 			ERETURN (-1);
-		if ((y = (*code++)) == 0 || (y = un_b64_tab[y]) == 255)
+		if ((y = (*code++)) == 0 || y > 127 || (y = un_b64_tab[y]) == 255)
 			ERETURN (-1);
 		*result++ = (x << 2) | (y >> 4);
 
