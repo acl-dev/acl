@@ -1640,12 +1640,14 @@ size_t split(const char* str, const char* sep, std::list<std::string>& out);
 #if __cplusplus >= 201103L      // Support c++11 ?
 
 // Hash function, only for use with std::unordered_xxx containers in C++11.
+namespace std {
 template <>
-struct std::hash<acl::string> {
+struct hash<acl::string> {
 	size_t operator()(const acl::string& key) const noexcept {
 		return key.hash();
 	}
 };
+}
 
 #endif	// __cplusplus >= 201103L
 
