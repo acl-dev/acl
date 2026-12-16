@@ -235,7 +235,9 @@ time_t rfc822::parse_date(const char *rfcdt)
 			break;
 		case '+':
 		default:
-			++rfcdt;
+			if (*rfcdt) {
+				++rfcdt;
+			}
 			break;
 		}
 
