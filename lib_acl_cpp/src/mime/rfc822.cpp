@@ -234,10 +234,10 @@ time_t rfc822::parse_date(const char *rfcdt)
 			++rfcdt;
 			break;
 		case '+':
+			++rfcdt;
+			break;
 		default:
-			if (*rfcdt) {
-				++rfcdt;
-			}
+			/* a bare digit (no sign) or the NUL: do not skip it */
 			break;
 		}
 
