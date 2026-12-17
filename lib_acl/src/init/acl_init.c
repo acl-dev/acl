@@ -25,7 +25,7 @@
 
 #include "init.h"
 
-static char *version = "3.6.9 20261012-17:16";
+static char *version = "3.6.10 20261217-09:00";
 
 const char *acl_version(void)
 {
