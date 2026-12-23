@@ -541,27 +541,26 @@ const char *http_hdr_req_cookie_get(HTTP_HDR_REQ *hh, const char *name)
 static void __add_request_item(ACL_HTABLE *table, const char *data)
 {
 	/* data format: name=value */
-	ACL_ARGV *argv;
-	const char *name;
-	char *value;
+	const char *sep;
+	char *name, *value;
 
-	argv = acl_argv_split(data, "=");
-	if (argv->argc != 2) {
-		acl_argv_free(argv);
+	/* the value may have more '=', e.g. at the end of base64 data */
+	sep = strchr(data, '=');
+	if (sep == NULL || sep == data || *(sep + 1) == 0) {
 		return;
 	}
 
-	name = acl_argv_index(argv, 0);
+	name = acl_mystrndup(data, sep - data);
 
 	/* 先判断是否已经存在该变量名，防止出现重复现象，
 	 * 避免采用哈希存储时的内存泄漏 ---zsx, 2008.1.8
 	 */
 	if (acl_htable_find(table, name) != NULL) {
-		acl_argv_free(argv);  /* bugfix: add by zsx, 2009-11-11 */
+		acl_myfree(name);  /* bugfix: add by zsx, 2009-11-11 */
 		return;
 	}
 
-	value = acl_mystrdup(acl_argv_index(argv, 1));
+	value = acl_mystrdup(sep + 1);
 	if (value == NULL) {
 		acl_msg_fatal("%s, %s(%d): strdup error=%s",
 			__FILE__, __FUNCTION__, __LINE__, acl_last_serror());
@@ -572,7 +571,7 @@ static void __add_request_item(ACL_HTABLE *table, const char *data)
 			__FILE__, __FUNCTION__, __LINE__, acl_last_serror());
 	}
 
-	acl_argv_free(argv);
+	acl_myfree(name);
 }
 
 /* 如果没有 Host 实体，则需要从首行的URL分析以期获得Host */
