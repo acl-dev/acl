@@ -3,6 +3,7 @@
 #include <string>
 #include "lib_acl.h"
 #include "http/lib_http.h"
+#include "http/lib_http_util.h"
 
 static int failed = 0;
 
@@ -42,6 +43,14 @@ int main(void)
 	http_hdr_req_free(other);
 
 	http_hdr_req_free(req);
+
+	// adds to the existing entry
+	HTTP_UTIL* util = http_util_req_new("http://a.test/", "GET");
+	http_util_set_req_cookie(util, "Cookie", "a=1");
+	http_util_set_req_cookie(util, "Cookie", "b=2");
+	CHECK(strncmp(value(util->hdr_req, "Cookie"), "a=1; ", 5) == 0);
+	CHECK(strstr(value(util->hdr_req, "Cookie"), "b=2") != NULL);
+	http_util_free(util);
 
 	printf("%s\n", failed == 0 ? "all ok" : "FAILED");
 	return failed == 0 ? 0 : 1;
