@@ -929,16 +929,20 @@ int http_hdr_req_rewrite2(HTTP_HDR_REQ *hh, const char *url)
 	if (first_entry == NULL || first_entry->value == NULL) {
 		acl_msg_fatal("%s(%d): first_entry invalid", __FUNCTION__, __LINE__);
 	}
-	acl_myfree(first_entry->value);
-	first_entry->value = acl_vstring_export(buf);
+	/* the name and value are in the same memory block as the entry */
+	hh->hdr.entry_lnk->items[0] = http_hdr_entry_build(first_entry->name,
+			acl_vstring_str(buf));
+	acl_myfree(first_entry);
+	acl_vstring_free(buf);
 	__hdr_reset(hh, 0);
 
 	if (host[0] != 0) {
 		for (i = 1; i < n; i++) {
 			entry = (HTTP_HDR_ENTRY*) acl_array_index(hh->hdr.entry_lnk, i);
 			if (strcasecmp(entry->name, "host") == 0) {
-				acl_myfree(entry->value);
-				entry->value = acl_mystrdup(host);
+				hh->hdr.entry_lnk->items[i] =
+					http_hdr_entry_build(entry->name, host);
+				acl_myfree(entry);
 				break;
 			}
 		}
