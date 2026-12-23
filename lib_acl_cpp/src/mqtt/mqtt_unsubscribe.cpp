@@ -207,6 +207,7 @@ int mqtt_unsubscribe::update_topic_val(const char* data, int dlen) {
 	nread_ += (unsigned) topic_.size();
 
 	topics_.push_back(topic_);
+	topic_.clear();
 
 	if (nread_ >= body_len_) {
 		finished_ = true;
