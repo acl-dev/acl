@@ -300,13 +300,18 @@ HTTP_HDR_REQ *http_hdr_req_clone(const HTTP_HDR_REQ* hdr_req)
 	acl_vstring_strcpy(hh->url_params, acl_vstring_str(hdr_req->url_params));
 	acl_vstring_strcpy(hh->file_path, acl_vstring_str(hdr_req->file_path));
 
+	/* an object taken from the cache may still have its (empty) tables */
 	if (hdr_req->params_table) {
-		hh->params_table = acl_htable_create(__http_hdr_max_request, 0);
+		if (hh->params_table == NULL) {
+			hh->params_table = acl_htable_create(__http_hdr_max_request, 0);
+		}
 		acl_htable_walk(hdr_req->params_table, clone_table_entry,
 				(void*) hh->params_table);
 	}
 	if (hdr_req->cookies_table) {
-		hh->cookies_table = acl_htable_create(__http_hdr_max_cookies, 0);
+		if (hh->cookies_table == NULL) {
+			hh->cookies_table = acl_htable_create(__http_hdr_max_cookies, 0);
+		}
 		acl_htable_walk(hdr_req->cookies_table, clone_table_entry,
 				(void*) hh->cookies_table);
 	}
