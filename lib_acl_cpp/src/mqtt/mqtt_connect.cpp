@@ -236,7 +236,7 @@ int mqtt_connect::update_header_var(const char* data, int dlen) {
 	}
 	conn_flags_ = buff_[7];
 
-	if (!this->unpack_short(&buff_[9], 2, keep_alive_)) {
+	if (!this->unpack_short(&buff_[8], 2, keep_alive_)) {
 		logger_error("unpack keep_alive error");
 		return -1;
 	}
