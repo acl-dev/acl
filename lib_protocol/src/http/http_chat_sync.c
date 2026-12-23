@@ -321,8 +321,9 @@ http_off_t http_res_body_get_sync(HTTP_RES *respond, ACL_VSTREAM *stream,
 {
 	HTTP_CHAT_CTX *ctx;
 
-	if (respond->hdr_res->reply_status == 204) {
-		/* 如果服务器响应状态码为 204 则表示没有数据体 */
+	if (respond->hdr_res->reply_status == 204
+		|| respond->hdr_res->reply_status == 304) {
+		/* 如果服务器响应状态码为 204/304 则表示没有数据体 */
 		return 0;
 	} else if (respond->hdr_res->hdr.content_length == 0) {
 		/* 块传输协议优先于 content-length */
