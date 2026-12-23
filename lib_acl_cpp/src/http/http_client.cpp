@@ -518,6 +518,13 @@ bool http_client::read_response_head(void)
 		return false;
 	}
 
+	if (hdr_res_->reply_status == 204 || hdr_res_->reply_status == 304) {
+		// These have no body, whatever the other header fields say.
+		body_finish_ = true;
+		last_ret_    = 0;
+		return true;
+	}
+
 	// 块传输的优先级最高
 	if (!hdr_res_->hdr.chunked) {
 		// 如果服务器响应时明确指明了长度为 0 则表示不没有数据体
