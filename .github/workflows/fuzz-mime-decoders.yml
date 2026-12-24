@@ -1,0 +1,42 @@
+name: fuzz-mime-decoders
+on:
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: fuzz time in seconds
+        default: "1200"
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build acl with ASan and UBSan
+        run: |
+          sudo apt-get update -y && sudo apt-get install -y clang zlib1g-dev
+          make -j"$(nproc)" ENV_CC=clang ENV_AR=ar ENV_RANLIB=ranlib \
+            CFLAGS="-g -O1 -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=undefined" \
+            > build.log 2>&1 || { tail -80 build.log; exit 1; }
+          ls lib_acl/lib lib_protocol/lib lib_acl_cpp/lib
+      - name: Build the libFuzzer target
+        run: |
+          clang++ -g -O1 -std=c++11 -fsanitize=fuzzer,address,undefined \
+            -I lib_acl_cpp/include -I lib_acl/include -I lib_protocol/include \
+            fuzz/mime_decoders/mime_decoders_fuzz.cpp \
+            lib_acl_cpp/lib/libacl_cpp.a lib_protocol/lib/libprotocol.a lib_acl/lib/libacl.a -lpthread -lz -ldl -o mime_decoders_fuzz
+      - name: Fuzz
+        run: |
+          mkdir -p corpus crash
+          timeout "${{ github.event.inputs.seconds }}" ./mime_decoders_fuzz corpus \
+            -artifact_prefix=crash/ -max_total_time="${{ github.event.inputs.seconds }}" \
+            > fuzz.log 2>&1 || true
+          tail -30 fuzz.log
+          if grep -q 'ERROR: \|runtime error' fuzz.log; then echo "REPORT FOUND"; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fuzz-output
+          path: |
+            fuzz.log
+            build.log
+            crash/
