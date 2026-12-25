@@ -132,6 +132,9 @@ int smtp_helo(SMTP_CLIENT *client, const char *helo)
 
 static void smtp_ehlo_flag(SMTP_CLIENT *client, ACL_ARGV *tokens)
 {
+	if (tokens->argc == 0)
+		return;
+
 	if (strcasecmp(tokens->argv[0], "PIPELINING") == 0) {
 		client->flag |= SMTP_FLAG_PIPELINING;
 	} else if (strcasecmp(tokens->argv[0], "AUTH") == 0) {
