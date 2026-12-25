@@ -169,7 +169,7 @@ static int chunked_hdr_get(HTTP_CHAT_CTX *ctx)
 	char *ext = NULL;
 #endif
 	char  buf[HTTP_BUF_SIZE];
-	int   ret, n, chunk_len;
+	int   ret, n, chunk_len = 0;
 
 	n = acl_vstream_gets(ctx->stream, buf, sizeof(buf));
 	if (n == ACL_VSTREAM_EOF) {
@@ -189,7 +189,7 @@ static int chunked_hdr_get(HTTP_CHAT_CTX *ctx)
 	ret = sscanf(buf, "%X %s", (unsigned int *) &chunk_len, ext);
 #endif
 
-	if (ret < 0 || chunk_len < 0) {
+	if (ret != 1 || chunk_len < 0) {
 		acl_msg_error("%s(%d): chunked hdr(%s) invalid, dlen(%d), "
 			"'\\n': %d, %d", __FUNCTION__, __LINE__, buf, n, buf[0], '\n');
 		return -1;
