@@ -250,8 +250,7 @@ time_t rfc822::parse_date(const char *rfcdt)
 		}
 	}
 
-	if (year < 1970) {
-		printf("%s(%d)\n", __FUNCTION__, __LINE__);
+	if (year < 1970 || year > 9999) {
 		return 0;
 	}
 

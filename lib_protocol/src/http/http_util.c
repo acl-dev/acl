@@ -154,8 +154,8 @@ void http_util_set_req_cookie(HTTP_UTIL *http_util, const char *name, const char
 	}
 
 	ptr = acl_concatenate(hdr_entry->value, "; ", name, "=", value, NULL);
-	acl_myfree(hdr_entry->value);
-	hdr_entry->value = ptr;
+	http_hdr_entry_replace(&http_util->hdr_req->hdr, name, ptr, 1);
+	acl_myfree(ptr);
 }
 
 void http_util_set_req_proxy(HTTP_UTIL *http_util, const char *proxy)

@@ -100,9 +100,9 @@ char *acl_url_decode(const char *str, ACL_DBUF_POOL *dbuf)
 			tmp[pos++] = '%';  /* keep it */
 			if (++i >= len)
 				break;
-			tmp[pos] = str[i];
+			tmp[pos++] = str[i];  /* keep the last character */
 			break;
-		} else if (isalnum((int) str[i + 1]) && isalnum((int) str[i + 2])) {
+		} else if (isxdigit((int) str[i + 1]) && isxdigit((int) str[i + 2])) {
 			tmp[pos] = (dec_tab[(unsigned char) str[i + 1]] << 4)
 				+ dec_tab[(unsigned char) str[i + 2]];
 			i += 2;

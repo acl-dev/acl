@@ -281,8 +281,9 @@ redis_result* redis_client::get_string(socket_stream& conn, dbuf_pool* dbuf)
 
 #define CHUNK_LENGTH	8192
 
-	size_t size = (size_t) len / CHUNK_LENGTH;
-	if ((size_t) len % CHUNK_LENGTH != 0)
+	// every chunk has at most CHUNK_LENGTH - 1 bytes of data and one '\0'
+	size_t size = (size_t) len / (CHUNK_LENGTH - 1);
+	if ((size_t) len % (CHUNK_LENGTH - 1) != 0)
 		size++;
 	rr->set_size(size);
 	int    n;
