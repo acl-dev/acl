@@ -59,10 +59,10 @@ bool mqtt_suback::to_string(string& out) {
 		return false;
 	}
 
-	body_len_ += sizeof(pkt_id_);
+	unsigned len = (unsigned) (sizeof(pkt_id_) + qoses_.size());
 
 	mqtt_header& header = this->get_header();
-	header.set_remaing_length(body_len_);
+	header.set_remaing_length(len);
 
 	if (!header.build_header(out)) {
 		return false;

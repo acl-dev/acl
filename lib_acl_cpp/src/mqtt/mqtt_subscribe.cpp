@@ -58,12 +58,15 @@ bool mqtt_subscribe::to_string(string& out) {
 		return false;
 	}
 
-	body_len_ += sizeof(pkt_id_);
+	unsigned len = (unsigned) sizeof(pkt_id_);
+	for (size_t i = 0; i < topics_.size(); i++) {
+		len += 2 + (unsigned) topics_[i].size() + 1;
+	}
 
 	mqtt_header& header = this->get_header();
 
 	header.set_header_flags(0x02)
-		.set_remaing_length(body_len_);
+		.set_remaing_length(len);
 
 	if (!header.build_header(out)) {
 		return false;
