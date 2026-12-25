@@ -39,17 +39,17 @@
 
 char   *trimblanks(char *string, int len)
 {
-    char   *curr;
+	char *curr;
 
-    if (len) {
-	curr = string + len;
-    } else {
-	for (curr = string; *curr != 0; curr++)
-	     /* void */ ;
-    }
-    while (curr > string && ACL_ISSPACE(curr[-1]))
-	curr -= 1;
-    return (curr);
+	if (len) {
+		curr = string + len;
+	} else {
+		for (curr = string; *curr != 0; curr++)
+			/* void */;
+	}
+	while (curr > string && ACL_ISSPACE(curr[-1]))
+		curr -= 1;
+	return (curr);
 }
 
 #endif // !defined(ACL_MIME_DISABLE)
