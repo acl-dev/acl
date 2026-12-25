@@ -218,6 +218,9 @@ static int rfc1035_name_unpack(const char *buf, size_t sz, size_t *off,
 			if (rdepth > 64) {	/* infinite pointer loop */
 				return 1;
 			}
+			if ((*off) + sizeof(s) > sz) {
+				return 1;
+			}
 			memcpy(&s, buf + (*off), sizeof(s));
 			s = ntohs(s);
 			(*off) += sizeof(s);
