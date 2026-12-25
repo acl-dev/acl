@@ -128,6 +128,9 @@ int acl_base64_decode(const char *in, char **pptr_in)
 		}
 	}
 
+	if (code != in_end)
+		ERETURN (-1);   /* 1 to 3 trailing input bytes: not a whole quantum */
+
 	*result = 0;
 	return (int) (result - *pptr);
 }
