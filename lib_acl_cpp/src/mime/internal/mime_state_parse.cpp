@@ -71,11 +71,16 @@ static void mime_content_type(MIME_NODE *node, const HEADER_OPTS *header_info)
 
 	/* tok_count > 0 */
 
-	if (state->token[0].type == HEADER_TOK_TOKEN)
+	if (state->token[0].type == HEADER_TOK_TOKEN) {
+		if (node->ctype_s)
+			acl_myfree(node->ctype_s);
 		node->ctype_s = acl_mystrdup(state->token[0].u.value);
+	}
 	if (tok_count >= 3 && state->token[1].type == '/'
 		&& state->token[2].type == HEADER_TOK_TOKEN)
 	{
+		if (node->stype_s)
+			acl_myfree(node->stype_s);
 		node->stype_s = acl_mystrdup(state->token[2].u.value);
 	}
 
