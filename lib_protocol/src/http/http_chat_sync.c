@@ -165,8 +165,6 @@ static int chunked_hdr_get(HTTP_CHAT_CTX *ctx)
 {
 #if defined(ACL_WINDOWS) && _MSC_VER >= 1500
 	char  ext[64];
-#else
-	char *ext = NULL;
 #endif
 	char  buf[HTTP_BUF_SIZE];
 	int   ret, n, chunk_len = 0;
@@ -183,10 +181,10 @@ static int chunked_hdr_get(HTTP_CHAT_CTX *ctx)
 # if _MSC_VER >= 1500
 	ret = sscanf_s(buf, "%X %s", (unsigned int *) &chunk_len, ext, (int) sizeof(ext));
 # else
-	ret = sscanf(buf, "%X %s", (unsigned int *) &chunk_len, ext);
+	ret = sscanf(buf, "%X %*s", (unsigned int *) &chunk_len);
 # endif
 #else 
-	ret = sscanf(buf, "%X %s", (unsigned int *) &chunk_len, ext);
+	ret = sscanf(buf, "%X %*s", (unsigned int *) &chunk_len);
 #endif
 
 	if (ret != 1 || chunk_len < 0) {
