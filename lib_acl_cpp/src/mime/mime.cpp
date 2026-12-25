@@ -623,6 +623,7 @@ mime_body* mime::get_body_node(bool htmlFirst, bool enableDecode /* = true */,
 		//if (EQ2(toCharset, ptr))
 		//	return m_pBody;
 		delete m_pBody;
+		m_pBody = NULL;
 	}
 
 	MIME_NODE* node = body_node(m_pMimeState, htmlFirst);
@@ -639,6 +640,7 @@ mime_body* mime::get_html_body(bool enableDecode /* = true */,
 	  const char* toCharset /* = "gb2312" */, long long off /* = 0 */) {
 	if (m_pBody != NULL) {
 		delete m_pBody;
+		m_pBody = NULL;
 	}
 
 	bool is_html = false;
@@ -656,6 +658,7 @@ mime_body* mime::get_plain_body(bool enableDecode /* = true */,
 	  const char* toCharset /* = "gb2312" */, long long off /* = 0 */) {
 	if (m_pBody != NULL) {
 		delete m_pBody;
+		m_pBody = NULL;
 	}
 
 	bool is_html = false;
