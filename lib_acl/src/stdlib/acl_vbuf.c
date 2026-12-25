@@ -42,7 +42,7 @@ int acl_vbuf_write(ACL_VBUF *bp, const char *buf, int len)
 			 && acl_vstring_put_ready(bp) != 0) {
 			break;
 		}
-		dlen = bp->ptr - bp->data;
+		dlen = bp->len - (bp->ptr - bp->data);
 		n = count < dlen ? count : dlen;
 		memcpy(bp->ptr, cp, n);
 		bp->ptr += n;
