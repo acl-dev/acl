@@ -621,7 +621,8 @@ static void __strip_url_path(ACL_VSTRING *buf, const char *url)
 {
 	ACL_ARGV *argv;
 	const char *ptr;
-	const char  last_ch = *(url + strlen(url) - 1);
+	const size_t url_len = strlen(url);
+	const char  last_ch = url_len > 0 ? url[url_len - 1] : '\0';
 	ACL_ITER iter;
 
 	argv = acl_argv_split(url, "/");
