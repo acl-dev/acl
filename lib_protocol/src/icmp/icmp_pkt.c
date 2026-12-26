@@ -112,8 +112,8 @@ int icmp_pkt_unpack(struct sockaddr_in from, const char *buf,
 	int bytes, ICMP_PKT *pkt)
 {
 	const IP_HDR   *iphdr;
-	const ICMP_HDR *icmphdr;
-	const ICMP_PKT *icmppkt;
+	ICMP_HDR        icmphdr;
+	const char     *icmpbuf;
 	unsigned short  iphdrlen;
 	int n;
 
@@ -125,23 +125,25 @@ int icmp_pkt_unpack(struct sockaddr_in from, const char *buf,
 		return -1;
 	}
 
-	icmppkt = (const ICMP_PKT *) (buf + iphdrlen);
-	icmphdr = &icmppkt->hdr;
+	/* buf + iphdrlen is only 4-byte aligned: do not cast it to ICMP_PKT
+	 * (UBSan: misaligned member access). Copy the fields out instead. */
+	icmpbuf = buf + iphdrlen;
+	memcpy(&icmphdr, icmpbuf, sizeof(icmphdr));
 
 	pkt->dlen = bytes - (iphdrlen + sizeof(ICMP_HDR));
 	if (pkt->dlen < ICMP_MIN_PACKET)
 		return -1;
 
-	pkt->hdr.type  = icmphdr->type;
-	pkt->hdr.code  = icmphdr->code;
-	pkt->hdr.cksum = icmphdr->cksum;
-	pkt->hdr.id    = icmphdr->id;
-	pkt->hdr.seq   = icmphdr->seq;
-	pkt->body.gid  = icmppkt->body.gid;
+	pkt->hdr.type  = icmphdr.type;
+	pkt->hdr.code  = icmphdr.code;
+	pkt->hdr.cksum = icmphdr.cksum;
+	pkt->hdr.id    = icmphdr.id;
+	pkt->hdr.seq   = icmphdr.seq;
+	memcpy(&pkt->body.gid, icmpbuf + sizeof(ICMP_HDR), sizeof(pkt->body.gid));
 
 	pkt->pkt_status.reply_len = pkt->dlen;
 	pkt->pkt_status.status    = ICMP_STATUS_OK;
-	pkt->pkt_status.seq       = icmphdr->seq;
+	pkt->pkt_status.seq       = icmphdr.seq;
 	pkt->pkt_status.ttl       = iphdr->ttl;
 
 	snprintf(pkt->pkt_status.from_ip, sizeof(pkt->pkt_status.from_ip),
@@ -151,7 +153,7 @@ int icmp_pkt_unpack(struct sockaddr_in from, const char *buf,
 	if (n > 0) {
 		if (n > ICMP_MAX_PACKET)
 			n = ICMP_MAX_PACKET;
-		memcpy(pkt->body.data, icmppkt->body.data, n);
+		memcpy(pkt->body.data, icmpbuf + sizeof(ICMP_HDR), n);
 	}
 	pkt->pkt_status.dlen = n;
 	return n;
