@@ -125,13 +125,21 @@ ACL_VSTRING *acl_vstring_base64_decode(ACL_VSTRING *result,
 		    || (ch1 = *cp++) > 122 || (ch1 = un_b64[ch1]) == INVALID)
 			return (0);
 		ACL_VSTRING_ADDCH(result, ch0 << 2 | ch1 >> 4);
-		if ((ch2 = *cp++) == '=')
+		if ((ch2 = *cp++) == '=') {
+			/* padding must end the input: no more data after it */
+			if (count + 4 != len || *cp != '=')
+				return (0);
 			break;
+		}
 		if (ch2 > 122 || (ch2 = un_b64[ch2]) == INVALID)
 			return (0);
 		ACL_VSTRING_ADDCH(result, ch1 << 4 | ch2 >> 2);
-		if ((ch3 = *cp++) == '=')
+		if ((ch3 = *cp++) == '=') {
+			/* padding must end the input: no more data after it */
+			if (count + 4 != len)
+				return (0);
 			break;
+		}
 		if (ch3 > 122 || (ch3 = un_b64[ch3]) == INVALID)
 			return (0);
 		ACL_VSTRING_ADDCH(result, ch2 << 6 | ch3);
