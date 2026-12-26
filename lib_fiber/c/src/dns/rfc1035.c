@@ -702,6 +702,9 @@ static int rfc1035_rr_unpack(const char *buf, size_t sz, size_t *off, RFC1035_RR
 
 		if (rfc1035_name_unpack(buf, sz, &rdata_off, &rr->rdlength,
 			rr->rdata, RFC1035_MAXHOSTNAMESZ, 0)) {
+			RFC1035_UNPACK_DEBUG;
+			free(rr->rdata);
+			memset(rr, '\0', sizeof(*rr));
 			return 1;
 		}
 
@@ -896,6 +899,7 @@ RFC1035_MESSAGE *rfc1035_request_unpack(const char *buf, size_t sz)
 			RFC1035_UNPACK_DEBUG;
 			rfc1035_set_errno(RFC1035_UNPACK_ERROR);
 			rfc1035_message_destroy(msg);
+			return NULL;
 		}
 	}
 
