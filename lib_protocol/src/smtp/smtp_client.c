@@ -246,7 +246,7 @@ int smtp_auth(SMTP_CLIENT *client, const char *user, const char *pass)
 	}
 
 	tokens = acl_argv_split(client->buf, "\t ");
-	client->smtp_code = atoi(tokens->argv[0]);
+	client->smtp_code = tokens->argv[0] ? atoi(tokens->argv[0]) : 0;
 	if (client->smtp_code != 334) {
 		acl_msg_error("%s(%d): AUTH LOGIN failed, line(%s)",
 			__FUNCTION__, __LINE__, client->buf);
@@ -271,7 +271,7 @@ int smtp_auth(SMTP_CLIENT *client, const char *user, const char *pass)
 	}
 	acl_argv_free(tokens);
 	tokens = acl_argv_split(client->buf, "\t ");
-	client->smtp_code = atoi(tokens->argv[0]);
+	client->smtp_code = tokens->argv[0] ? atoi(tokens->argv[0]) : 0;
 	if (client->smtp_code != 334) {
 		acl_msg_error("%s(%d): AUTH LOGIN failed, line(%s)",
 			__FUNCTION__, __LINE__, client->buf);
@@ -295,7 +295,7 @@ int smtp_auth(SMTP_CLIENT *client, const char *user, const char *pass)
 	}
 	acl_argv_free(tokens);
 	tokens = acl_argv_split(client->buf, "\t ");
-	client->smtp_code = atoi(tokens->argv[0]);
+	client->smtp_code = tokens->argv[0] ? atoi(tokens->argv[0]) : 0;
 	if (client->smtp_code != 235) {
 		acl_msg_error("%s(%d): AUTH LOGIN failed, line(%s)",
 			__FUNCTION__, __LINE__, client->buf);
@@ -333,7 +333,7 @@ int smtp_mail(SMTP_CLIENT *client, const char *from)
 	}
 
 	tokens = acl_argv_split(client->buf, "\t ");
-	client->smtp_code = atoi(tokens->argv[0]);
+	client->smtp_code = tokens->argv[0] ? atoi(tokens->argv[0]) : 0;
 	if (client->smtp_code != 250) {
 		acl_msg_error("%s(%d): mail from error(%d), line(%s)",
 			__FUNCTION__, __LINE__, client->smtp_code, client->buf);
@@ -370,7 +370,7 @@ int smtp_rcpt(SMTP_CLIENT *client, const char *to)
 	}
 
 	tokens = acl_argv_split(client->buf, "\t ");
-	client->smtp_code = atoi(tokens->argv[0]);
+	client->smtp_code = tokens->argv[0] ? atoi(tokens->argv[0]) : 0;
 	if (client->smtp_code != 250) {
 		acl_msg_error("%s(%d): rcpt's reply error(%d), line(%s)",
 			__FUNCTION__, __LINE__, client->smtp_code, client->buf);
@@ -407,7 +407,7 @@ int smtp_data(SMTP_CLIENT *client)
 	}
 
 	tokens = acl_argv_split(client->buf, "\t ");
-	client->smtp_code = atoi(tokens->argv[0]);
+	client->smtp_code = tokens->argv[0] ? atoi(tokens->argv[0]) : 0;
 	if (client->smtp_code != 354) {
 		acl_msg_error("%s(%d): data denied, error(%d), line(%s)",
 			__FUNCTION__, __LINE__, client->smtp_code, client->buf);
@@ -444,7 +444,7 @@ int smtp_data_end(SMTP_CLIENT *client)
 	}
 
 	tokens = acl_argv_split(client->buf, "\t ");
-	client->smtp_code = atoi(tokens->argv[0]);
+	client->smtp_code = tokens->argv[0] ? atoi(tokens->argv[0]) : 0;
 	if (client->smtp_code != 250) {
 		acl_msg_error("%s(%d): send mail error(%d), line: %s",
 			__FUNCTION__, __LINE__, client->smtp_code, client->buf);
@@ -549,7 +549,7 @@ int smtp_quit(SMTP_CLIENT *client)
 	}
 
 	tokens = acl_argv_split(client->buf, "\t ");
-	client->smtp_code = atoi(tokens->argv[0]);
+	client->smtp_code = tokens->argv[0] ? atoi(tokens->argv[0]) : 0;
 	if (client->smtp_code != 221) {
 		acl_msg_error("%s(%d): quit's reply: %d",
 			__FUNCTION__, __LINE__, client->smtp_code);
