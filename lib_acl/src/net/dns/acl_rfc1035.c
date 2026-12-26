@@ -881,6 +881,7 @@ ACL_RFC1035_MESSAGE *acl_rfc1035_request_unpack(const char *buf, size_t sz)
 			ACL_RFC1035_UNPACK_DEBUG;
 			rfc1035_set_errno(ACL_RFC1035_UNPACK_ERROR);
 			acl_rfc1035_message_destroy(msg);
+			return NULL;
 		}
 	}
 
