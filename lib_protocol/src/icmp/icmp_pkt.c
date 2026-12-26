@@ -235,6 +235,10 @@ size_t icmp_pkt_payload(const ICMP_PKT *pkt, char *buf, size_t size)
 	size_t dlen = pkt->dlen;
 	const char *ptr = pkt->body.data;
 
+	/* body.data holds at most ICMP_MAX_PACKET bytes; a longer reply must not be read past it */
+	if (dlen > ICMP_MAX_PACKET)
+		dlen = ICMP_MAX_PACKET;
+
 	if (dlen == 0 || size == 0)
 		return 0;
 
