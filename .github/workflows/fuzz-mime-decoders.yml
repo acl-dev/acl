@@ -5,6 +5,12 @@ on:
       seconds:
         description: fuzz time in seconds
         default: "1200"
+
+concurrency:
+  # Give every non-PR run its own group, including runs still waiting for a runner.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   fuzz:
     runs-on: ubuntu-24.04
