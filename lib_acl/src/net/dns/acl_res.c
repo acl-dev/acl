@@ -246,6 +246,9 @@ static ACL_DNS_DB *acl_res_lookup_with_type(ACL_RES *res,
 
 	for (i = 0; i < answers->ancount; i++) {
 		if (answers->answer[i].type == ACL_RFC1035_TYPE_A) {
+			if (answers->answer[i].rdlength < 4) {
+				continue;
+			}
 			phost = acl_mycalloc(1, sizeof(ACL_HOSTNAME));
 
 			memcpy(&phost->saddr.in.sin_addr,
@@ -264,6 +267,9 @@ static ACL_DNS_DB *acl_res_lookup_with_type(ACL_RES *res,
 			dns_db->size++;
 #ifdef	AF_INET6
 		} else if (answers->answer[i].type == ACL_RFC1035_TYPE_AAAA) {
+			if (answers->answer[i].rdlength < 16) {
+				continue;
+			}
 			phost = acl_mycalloc(1, sizeof(ACL_HOSTNAME));
 
 			memcpy(&phost->saddr.in6.sin6_addr,
