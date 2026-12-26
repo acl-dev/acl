@@ -501,6 +501,7 @@ static struct addrinfo * rfc1035_to_addrinfo(const RFC1035_MESSAGE *message,
 
 		if (message->answer[i].type == RFC1035_TYPE_A) {
 			struct sockaddr_in in;
+			memset(&in, 0, sizeof(in));
 			size_t n = message->answer[i].rdlength > 4
 				? 4 : message->answer[i].rdlength;
 
@@ -512,6 +513,7 @@ static struct addrinfo * rfc1035_to_addrinfo(const RFC1035_MESSAGE *message,
 #ifdef	AF_INET6
 		} else if (message->answer[i].type == RFC1035_TYPE_AAAA) {
 			struct sockaddr_in6 in;
+			memset(&in, 0, sizeof(in));
 			size_t n = message->answer[i].rdlength > 16
 				? 16 : message->answer[i].rdlength;
 
