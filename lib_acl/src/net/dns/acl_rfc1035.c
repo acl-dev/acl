@@ -704,6 +704,9 @@ static int rfc1035_rr_unpack(const char *buf, size_t sz, size_t *off, ACL_RFC103
 
 		if (rfc1035_name_unpack(buf, sz, &rdata_off, &RR->rdlength,
 			RR->rdata, ACL_RFC1035_MAXHOSTNAMESZ, 0)) {
+			ACL_RFC1035_UNPACK_DEBUG;
+			acl_myfree(RR->rdata);
+			memset(RR, '\0', sizeof(*RR));
 			return 1;
 		}
 
