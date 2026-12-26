@@ -552,9 +552,8 @@ bool run_alone(const char* addrs, const char* path = NULL,
 **事件引擎类型**:
 - `ENGINE_SELECT`: select
 - `ENGINE_POLL`: poll
-- `ENGINE_EPOLL`: epoll (Linux)
-- `ENGINE_KQUEUE`: kqueue (FreeBSD/MacOS)
-- `ENGINE_IOCP`: IOCP (Windows)
+- `ENGINE_KERNEL`: epoll (Linux), kqueue (FreeBSD/MacOS), IOCP (Windows)
+- `ENGINE_WINMSG`: win32 GUI message (Windows)
 
 ---
 
