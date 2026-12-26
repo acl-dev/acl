@@ -134,12 +134,21 @@ void mime_code::decode_update(const char *src, int n, string* out)
 	int  i = 0;
 
 	while (n > 0) {
+		/* CR/LF are line breaks, not data (RFC 2045 6.8): drop them before
+		 * buffering so they never take a position inside a 4-byte quantum */
+		if (*src == '\r' || *src == '\n') {
+			src++;
+			n--;
+			continue;
+		}
 		if (m_decodeCnt == (int) sizeof(m_decodeBuf)) {
 			decode(out);
 		}
-		i = n;
-		if (i > (int) sizeof(m_decodeBuf) - m_decodeCnt)
-			i = (int) sizeof(m_decodeBuf) - m_decodeCnt;
+		i = 0;
+		while (i < n && i < (int) sizeof(m_decodeBuf) - m_decodeCnt
+			&& src[i] != '\r' && src[i] != '\n') {
+			i++;
+		}
 		memcpy(m_decodeBuf + m_decodeCnt, src, i);
 		src += i;
 		n -= i;
