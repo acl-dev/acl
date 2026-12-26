@@ -191,6 +191,7 @@ bool rfc1035_response::parse_reply(const void *buf, size_t len) {
 	for (unsigned short i = 0; i < message->ancount; i++) {
 		if (message->answer[i].type == ACL_RFC1035_TYPE_A) {
 			struct sockaddr_in in;
+			memset(&in, 0, sizeof(in));
 			size_t n = message->answer[i].rdlength > 4
 				   ? 4 : message->answer[i].rdlength;
 
@@ -206,6 +207,7 @@ bool rfc1035_response::parse_reply(const void *buf, size_t len) {
 #ifdef	AF_INET6
 		} else if (message->answer[i].type == ACL_RFC1035_TYPE_AAAA) {
 			struct sockaddr_in6 in;
+			memset(&in, 0, sizeof(in));
 			size_t n = message->answer[i].rdlength > 16
 				   ? 16 : message->answer[i].rdlength;
 
