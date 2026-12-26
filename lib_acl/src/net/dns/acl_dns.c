@@ -136,7 +136,8 @@ static ACL_DNS_DB *build_dns_db(const ACL_RFC1035_MESSAGE *res,
 	}
 
 	for (i = 0; i < res->ancount; i++) {
-		if (res->answer[i].type == ACL_RFC1035_TYPE_A) {
+		if (res->answer[i].type == ACL_RFC1035_TYPE_A
+			&& res->answer[i].rdlength >= 4) {
 			phost = acl_mycalloc(1, sizeof(ACL_HOSTNAME));
 			phost->type = ACL_HOSTNAME_TYPE_IPV4;
 
@@ -172,7 +173,8 @@ static ACL_DNS_DB *build_dns_db(const ACL_RFC1035_MESSAGE *res,
 			(void) acl_array_append(dns_db->h_db, phost);
 			dns_db->size++;
 #ifdef AF_INET6
-		} else if (res->answer[i].type == ACL_RFC1035_TYPE_AAAA) {
+		} else if (res->answer[i].type == ACL_RFC1035_TYPE_AAAA
+			&& res->answer[i].rdlength >= 16) {
 			phost = acl_mycalloc(1, sizeof(ACL_HOSTNAME));
 			phost->type = ACL_HOSTNAME_TYPE_IPV6;
 
