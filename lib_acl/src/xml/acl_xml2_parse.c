@@ -41,9 +41,63 @@
 #define	LEN		ACL_VSTRING_LEN
 #define	END(x)		acl_vstring_end((x)->vbuf)
 #define	ADD(x, ch)	ACL_VSTRING_ADDCH((x)->vbuf, (ch))
-#define	APPEND(x, y)	acl_vstring_strcat((x)->vbuf, (y))
+#define	APPEND(x, y)	xml2_append((x), (y))
 #define	TERM(x)		ACL_VSTRING_TERMINATE((x)->vbuf)
-#define	NO_SPACE(x)	acl_vbuf_eof(&((x)->vbuf->vbuf))
+#define	NO_SPACE(x)	xml2_no_space(x)
+
+/* keep one byte of a fixed-size buffer free for the NUL terminator, so
+ * a token that fills the buffer exactly is never left unterminated */
+static int xml2_no_space(ACL_XML2 *xml)
+{
+	ACL_VBUF *vb = &xml->vbuf->vbuf;
+
+	if (acl_vbuf_eof(vb))
+		return 1;
+	return (vb->flags & ACL_VBUF_FLAG_FIXED) && vb->ptr + 1 >= vb->data + vb->len;
+}
+
+/* decoded text is written after the raw text, and a fixed buffer cannot grow:
+ * decode only when the rest of the buffer holds both copies */
+static int xml2_decode_fits(ACL_XML2 *xml)
+{
+	ACL_VBUF *vb = &xml->vbuf->vbuf;
+	size_t need = (size_t) xml->curr_node->text_size;
+
+	if (NO_SPACE(xml))
+		return 0;
+	if (!(vb->flags & ACL_VBUF_FLAG_FIXED))
+		return 1;
+	return (size_t) (vb->data + vb->len - vb->ptr) > 2 * need + 1;
+}
+
+/* append a string; a fixed buffer cannot grow, so refuse it (EOF) unless
+ * the string and its NUL fit */
+static void xml2_append(ACL_XML2 *xml, const char *s)
+{
+	ACL_VBUF *vb = &xml->vbuf->vbuf;
+
+	if ((vb->flags & ACL_VBUF_FLAG_FIXED)
+		&& (size_t) (vb->data + vb->len - vb->ptr) <= strlen(s)) {
+		vb->flags |= ACL_VBUF_FLAG_EOF;
+		return;
+	}
+	acl_vstring_strcat(xml->vbuf, s);
+}
+
+/* decode in place, after the raw text: a fixed buffer must hold the raw text
+ * and a decoded copy of it, so refuse (EOF) when it cannot */
+static void xml2_decode(ACL_XML2 *xml, const char *in)
+{
+	ACL_VBUF *vb = &xml->vbuf->vbuf;
+	size_t n = strlen(in);
+
+	if ((vb->flags & ACL_VBUF_FLAG_FIXED)
+		&& (size_t) (vb->data + vb->len - vb->ptr) <= 2 * n + 1) {
+		vb->flags |= ACL_VBUF_FLAG_EOF;
+		return;
+	}
+	(void) acl_xml_decode(in, xml->vbuf);
+}
 
 /* 状态机数据结构类型 */
 
@@ -310,7 +364,7 @@ static char *xml_meta_attr_value(ACL_XML2_ATTR *attr, char *data)
 		const char *ptr = attr->value;
 
 		attr->value = END(xml);
-		(void) acl_xml_decode(ptr, xml->vbuf);
+		xml2_decode(xml, ptr);
 		attr->value_size = (ssize_t) (END(xml) - attr->value);
 		ADD(xml, '\0');  /* skip one byte */
 	}
@@ -425,12 +479,12 @@ static const char *xml_parse_meta_text(ACL_XML2 *xml, const char *data)
 
 	if (xml->curr_node->status == ACL_XML2_S_MEND
 		&& (xml->flag & ACL_XML2_FLAG_XML_DECODE)
-		&& xml->curr_node->text_size > 0 && !NO_SPACE(xml))
+		&& xml->curr_node->text_size > 0 && xml2_decode_fits(xml))
 	{
 		const char *txt = xml->curr_node->text;
 
 		xml->curr_node->text = END(xml);
-		(void) acl_xml_decode(txt, xml->vbuf);
+		xml2_decode(xml, txt);
 		xml->curr_node->text_size = (ssize_t) 
 			(END(xml) - xml->curr_node->text);
 		ADD(xml, '\0');  /* skip one byte */
@@ -527,12 +581,12 @@ static const char *xml_parse_meta_comment(ACL_XML2 *xml, const char *data)
 	if (xml->curr_node->status == ACL_XML2_S_MEND
 		&& (xml->flag & ACL_XML2_FLAG_XML_DECODE)
 		&& xml->curr_node->text_size > 0
-		&& !NO_SPACE(xml))
+		&& xml2_decode_fits(xml))
 	{
 		const char *txt = xml->curr_node->text;
 
 		xml->curr_node->text = END(xml);
-		(void) acl_xml_decode(txt, xml->vbuf);
+		xml2_decode(xml, txt);
 		xml->curr_node->text_size = (ssize_t)
 			(END(xml) - xml->curr_node->text);
 		ADD(xml, '\0');  /* skip one byte */
@@ -762,7 +816,7 @@ static const char *xml_parse_attr_val(ACL_XML2 *xml, const char *data)
 		const char *val = attr->value;
 
 		attr->value = END(xml);
-		(void) acl_xml_decode(val, xml->vbuf);
+		xml2_decode(xml, val);
 		attr->value_size = (ssize_t) (END(xml) - attr->value);
 		ADD(xml, '\0');  /* skip one byte */
 	}
@@ -832,12 +886,12 @@ static const char *xml_parse_text(ACL_XML2 *xml, const char *data)
 	if (xml->curr_node->status == ACL_XML2_S_RLT
 		&& (xml->flag & ACL_XML2_FLAG_XML_DECODE)
 		&& xml->curr_node->text_size > 1
-		&& !NO_SPACE(xml))
+		&& xml2_decode_fits(xml))
 	{
 		char *txt = xml->curr_node->text;
 
 		xml->curr_node->text = END(xml);
-		(void) acl_xml_decode(txt, xml->vbuf);
+		xml2_decode(xml, txt);
 		xml->curr_node->text_size = (ssize_t)
 			(END(xml) - xml->curr_node->text);
 		txt = END(xml) - 1;
