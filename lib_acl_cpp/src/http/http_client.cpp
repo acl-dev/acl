@@ -561,13 +561,12 @@ bool http_client::read_response_head(void)
 	// 则创建 zlib_stream 解压对象并初始化
 	if (gzipped && zlib_stream::zlib_load_once()) {
 		zstream_ = NEW zlib_stream();
-		if (!zstream_->unzip_begin(false)) {
+		// zlib parses the gzip header and trailer itself when 16 is added to
+		// the window bits, so optional header fields such as FNAME are ok.
+		if (!zstream_->unzip_begin(true, zlib_wbits_15 + 16)) {
 			logger_error("unzip_begin error");
 			delete zstream_;
 			zstream_ = NULL;
-		} else {
-			// gzip 响应数据体前会有 10 字节的头部字段
-			gzip_header_left_ = 10;
 		}
 	}
 
@@ -1056,28 +1055,12 @@ READ_AGAIN:  // 对于有 GZIP 头数据，可能需要重复读
 		(*real_size) += ret;
 	}
 
-	// 需要先跳过 gzip 头
-
-	if (gzip_header_left_ >= ret) {
-		gzip_header_left_ -= ret;
-		goto READ_AGAIN;
-	}
-
-	int  n;
-
-	if (gzip_header_left_ > 0) {
-		n = gzip_header_left_;
-		gzip_header_left_ = 0;
-	} else {
-		n = 0;
-	}
-
-	if (!zstream_->unzip_update(buf + n, ret - n, &out)) {
+	if (!zstream_->unzip_update(buf, ret, &out)) {
 		logger_error("unzip_update error");
 		return -1;
 	}
 
-	n = (int) out.length() - saved_count;
+	int n = (int) out.length() - saved_count;
 
 	// 如果新解压数据为 0，则有可能是本次解压过程需要的压缩数据不完整，
 	// 或有可能是此次读到了最后的 8 个字节的尾部字段所至，所以需要再
