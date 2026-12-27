@@ -38,6 +38,13 @@ service_directory = {install_path}/conf/service
 #resource_orphan_policy = refuse
 #resource_orphan_timeout = 10
 #resource_cleanup_interval = 60
+# 可选，在受管 cgroup 中启用可用的 cpu、memory、pids 和 io 统计。
+#resource_monitor_all = 1
+# 历史条数 1～10000，保存期限默认按秒，可加 s/m/h/d，0 表示不按时间过期。
+#resource_history_limit = 256
+#resource_history_ttl = 0
+# 设为 1 在现有管理地址启用 GET /metrics，默认关闭。
+#resource_prometheus = 0
 # 是否扫描并行 {install_path}/conf/service/ 目录下的子目录服务配置文件，0 -- 否，1 -- 是
 scan_subdir = 1
 # 扫描 service_directory 下的配置文件时，指定的文件扩展名

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include <signal.h>
+#include <sstream>
 #include "json/service_struct.h"
 #include "json/service_struct.gson.h"
 #include "ipc_monitor.h"
@@ -11,8 +12,10 @@
 #include "master_service.h"
 
 char *var_cfg_guard_manager;
+static char *resource_manager;
 
 acl::master_str_tbl var_conf_str_tab[] = {
+	{ "resource_guard_manager", "", &resource_manager },
 	{ "guard_manager", "master.domain:8390", &var_cfg_guard_manager },
 
 	{ 0, 0, 0 }
@@ -58,6 +61,38 @@ void master_service::handle(const acl::string& data)
 
 	acl::url_coder coder;
 	coder.decode(data);
+	// A resource event describes a cgroup, never an individual dead PID.
+	// Do this before legacy version probing and service_dead forwarding.
+	const char *info = coder.get("info");
+	const char *pid_text = coder.get("pid");
+	if (info && pid_text && !strcmp(pid_text, "0") && !strncmp(info, "resource ", 9)) {
+		const char *conf = coder.get("conf");
+		const char *rcpt = coder.get("rcpt");
+		const char *path = coder.get("path");
+		std::istringstream fields(info);
+		std::string type, scope, group, state;
+		if (!(fields >> type >> scope >> group >> state) || !conf || !*conf
+			|| (scope != "scope=group" && scope != "scope=service")
+			|| group.find("group=") != 0 || (state != "event=high"
+			&& state != "event=recovered" && state != "event=oom")) {
+			logger_warn("invalid resource alert");
+			return;
+		}
+		acl::json record;
+		acl::json_node &root = record.get_root();
+		root.add_text("cmd", "resource_alert").add_number("timestamp", time(NULL))
+			.add_text("kind", scope.substr(6).c_str()).add_text("group", group.substr(6).c_str())
+			.add_text("event", state.substr(6).c_str())
+			.add_text("conf", conf).add_text("path", path ? path : "")
+			.add_text("rcpt", rcpt ? rcpt : "").add_text("info", info);
+		const acl::string &body = root.to_string();
+		logger("resource_alert=|%s|", body.c_str());
+		if (resource_manager && *resource_manager) {
+			guard_report report(resource_manager, ipc_, 10, 10);
+			if (!report.report(body)) logger_error("resource alert report failed");
+		}
+		return;
+	}
 	const char* ptr = coder.get("path");
 	if (ptr && *ptr)
 		res.path = ptr;

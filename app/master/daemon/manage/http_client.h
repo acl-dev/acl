@@ -33,6 +33,10 @@ private:
 
 public:
 	bool handle_list(void);
+	bool handle_resource_list();
+	bool handle_resource_alerts();
+	bool handle_resource_history();
+	bool handle_resource_stat();
 	bool handle_stat(void);
 	bool handle_kill(void);
 	bool handle_stop(void);
@@ -45,8 +49,9 @@ public:
 private:
 	void reset(void);
 	bool handle(void);
+	bool resource_query(const char *cmd);
 	void do_reply(int status, const char* cmd,
-		const acl::string& buf, bool save);
+		const acl::string& buf, bool save, const char *content_type = "text/json");
 
 	static int on_head(int status, void* ctx);
 	static int on_body(int status, char* data, int dlen, void* ctx);

@@ -123,5 +123,7 @@ service master_monitor
 #	debug_mem = 1
 #	是否在一个线程中连接读
 #	loop_read = 1
+# 可选，单独转发资源告警，接收端需支持 resource_alert
+#	resource_guard_manager = 127.0.0.1:8391
 	guard_manager = master.domain:8390
 }

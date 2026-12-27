@@ -8,6 +8,7 @@
 #endif
 
 #include "http_request.h"
+#include "resource_query.h"
 
 static const char* __version = "master_ctl-1.0.0-2022.7.4";
 static bool        __verbose = false;
@@ -186,6 +187,24 @@ static void print_servers(const std::vector<serv_info_t>& servers, bool verbose)
 		}
 		println_server(*cit);
 	}
+}
+
+static bool do_resource_list(const std::vector<acl::string>&, const char* addr, const char*)
+{
+	return resource_query(addr, "resource_list", NULL, false, 0);
+}
+
+static bool do_resource_events(const std::vector<acl::string>& args, const char* addr, const char*)
+{
+	if (args.size() > 2) return false;
+	acl::string cmd = args[0];
+	cmd.lower();
+	return resource_query(addr, cmd.c_str(), args.size() == 2 ? args[1].c_str() : NULL, false, 0);
+}
+
+static bool do_resource_stat(const std::vector<acl::string>& args, const char* addr, const char* path)
+{
+	return resource_query(addr, "resource_stat", args.size() > 1 ? args[1].c_str() : path, false, 0);
 }
 
 static bool do_list(const std::vector<acl::string>&,
@@ -624,6 +643,10 @@ static bool do_help(const std::vector<acl::string>&, const char*, const char*)
 	println("reload", "reload one service");
 	println("signal", "signal one service");
 	println("master_config", "get master's configure entries");
+	println("resource_alerts", "active alerts [group or absolute service path]");
+	println("resource_history", "recent events [group or absolute service path]");
+	println("resource_list", "list resource groups and services");
+	println("resource_stat", "show metrics for a group or absolute service path");
 	println_underline("timeout", "show one service's running status");
 
 	return true;
@@ -680,6 +703,10 @@ static struct {
 	bool  has_path;
 	bool (*fn)(const std::vector<acl::string>&, const char*, const char*);
 } __actions[] = {
+	{ "resource_alerts", '\0', false, do_resource_events },
+	{ "resource_history", '\0', false, do_resource_events },
+	{ "resource_list", '\0', false, do_resource_list },
+	{ "resource_stat", '\0', false, do_resource_stat },
 	{ "list",		'l',	false,	do_list			},
 	{ "stat",		's',	true,	do_stat			},
 	{ "start",		'\0',	true,	do_start		},
@@ -761,7 +788,10 @@ static void usage(const char* procname)
 {
 	printf("usage: %s -h[help]\r\n"
 		" -s master_manage_addr[default: /opt/soft/acl-master/var/public/master.sock]\r\n"
-		" -f servicde_path\r\n"
+		" -f service_path\r\n"
+		" -a resource_list | -a resource_stat [-g group | -f service_path]\r\n"
+		" -a resource_alerts | -a resource_history [-g group | -f service_path]\r\n"
+		" resource queries also accept -j (JSON) and -w seconds (repeat)\r\n"
 		" -t timeout[waiting the result from master, default: 0]\r\n"
 		" -a cmd[list|stat|start|stop|reload|restart|signal]\r\n"
 		" -n signum[specify the signal number if command is signal]\r\n"
@@ -775,8 +805,11 @@ int main(int argc, char* argv[])
 {
 	acl::string filepath, action, addr("/opt/soft/acl-master/var/public/master.sock");
 	int  ch;
+	acl::string group;
+	bool json_output = false;
+	unsigned interval = 0;
 
-	while ((ch = getopt(argc, argv, "vVhs:f:a:t:e:n:")) > 0) {
+	while ((ch = getopt(argc, argv, "vVhjs:f:a:t:e:n:g:w:")) > 0) {
 		switch (ch) {
 		case 'h':
 			usage(argv[0]);
@@ -787,6 +820,22 @@ int main(int argc, char* argv[])
 		case 'V':
 			__verbose = true;
 			break;
+		case 'j':
+			json_output = true;
+			break;
+		case 'g':
+			group = optarg;
+			break;
+		case 'w': {
+			char *end;
+			long n = strtol(optarg, &end, 10);
+			if (*end || n < 1 || n > 86400) {
+				usage(argv[0]);
+				return 1;
+			}
+			interval = (unsigned) n;
+			break;
+		}
 		case 's':
 			addr = optarg;
 			break;
@@ -814,7 +863,25 @@ int main(int argc, char* argv[])
 		}
 	}
 
+	if (action.empty() && optind < argc && (!strcmp(argv[optind], "resource_list")
+		|| !strcmp(argv[optind], "resource_alerts") || !strcmp(argv[optind], "resource_history")
+		|| !strcmp(argv[optind], "resource_stat"))) action = argv[optind++];
 	action.lower();
+	if (action == "resource_list" || action == "resource_stat"
+		|| action == "resource_alerts" || action == "resource_history") {
+		if ((!filepath.empty() && !group.empty()) || (!group.empty() && group[0] == '/')
+			|| (!filepath.empty() && filepath[0] != '/')) {
+			usage(argv[0]);
+			return 1;
+		}
+		const char *selector = group.empty() ? filepath.c_str() : group.c_str();
+		if (!*selector && optind < argc) selector = argv[optind++];
+		if (optind != argc || (action == "resource_list" && *selector)) {
+			usage(argv[0]);
+			return 1;
+		}
+		return resource_query(addr, action.c_str(), selector, json_output, interval) ? 0 : 1;
+	}
 
         acl::log::stdout_open(true);
 

@@ -9,6 +9,7 @@
 #include "master_params.h"
 #include "master.h"
 #include "master_resource.h"
+#include "master_stats.h"
 
 /* acl_master_refresh - re-read configuration table */
 
@@ -123,6 +124,7 @@ static void master_scan_services(void)
 
 	/* create the global acl_var_master_global_event */
 	acl_master_service_init();
+	master_history_configure();
 
 	/* create the global acl_var_master_child_table */
 	acl_master_spawn_init();

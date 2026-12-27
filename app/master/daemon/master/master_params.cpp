@@ -46,6 +46,8 @@ char *acl_var_master_daemon_dir;
 char *acl_var_master_queue_dir;
 char *acl_var_master_service_dir;
 char *acl_var_master_resource_dir;
+char *acl_var_master_history_limit;
+char *acl_var_master_history_ttl;
 char *acl_var_master_cgroup_root;
 char *acl_var_master_orphan_policy;
 char *acl_var_master_orphan_timeout;
@@ -58,6 +60,8 @@ char *acl_var_master_file_exts;
 char *acl_var_master_service_file;
 
 static ACL_CONFIG_STR_TABLE str_tab[] = {
+	{ "resource_history_limit", "256", &acl_var_master_history_limit },
+	{ "resource_history_ttl", "0", &acl_var_master_history_ttl },
 	{ "resource_orphan_policy", "refuse", &acl_var_master_orphan_policy },
 	{ "resource_orphan_timeout", "10", &acl_var_master_orphan_timeout },
 	{ "resource_cleanup_interval", "60", &acl_var_master_cleanup_interval },
@@ -89,10 +93,14 @@ static ACL_CONFIG_STR_TABLE str_tab[] = {
 	{ 0, 0, 0 },
 };
 
+int   acl_var_master_monitor_all;
+int   acl_var_master_prometheus;
 int   acl_var_master_scan_subdir;
 int   acl_var_master_limit_privilege;
 
 static ACL_CONFIG_BOOL_TABLE bool_tab[] = {
+	{ "resource_prometheus", 0, &acl_var_master_prometheus },
+	{ "resource_monitor_all", 0, &acl_var_master_monitor_all },
 	{ ACL_VAR_MASTER_SCAN_SUBDIR, ACL_DEF_MASTER_SCAN_SUBDIR,
 		&acl_var_master_scan_subdir },
 	{ ACL_VAR_MASTER_LIMIT_PRIVILEGE, ACL_DEF_MASTER_LIMIT_PRIVILEGE,

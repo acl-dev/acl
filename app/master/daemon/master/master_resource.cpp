@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "master_params.h"
 #include "master_resource.h"
+#include "master_stats.h"
 #include <dirent.h>
 #include <map>
 #include <string>
@@ -23,10 +24,12 @@ typedef std::map<string, string> Settings;
 // use the same policy, and a per-worker binding can descend from the leaf.
 struct ResourceGroup {
 	Settings limits;
+	ResourceAlerts alerts;
 };
 
 struct ACL_MASTER_RESOURCE {
 	unsigned refs;
+	ResourceAlerts alerts;
 	string name;
 	string oom_score_adj; // Empty inherits the master's value; "0" resets it.
 	int parent_signal;
@@ -102,7 +105,7 @@ bool master_resource_valid_group(const string &name)
 }
 
 static bool parse_limits(ACL_XINETD_CFG_PARSER *cfg, bool group,
-	Settings &out, string &name, string &affinity)
+	Settings &out, string &name, string &affinity, ResourceAlerts &alerts)
 {
 	const char *prefix = group ? "resource_" : "master_";
 	long long percent = 0, period = 100000, burst = 0;
@@ -132,6 +135,23 @@ static bool parse_limits(ACL_XINETD_CFG_PARSER *cfg, bool group,
 		} else if (!group && field == "cpu_affinity") {
 			affinity = val;
 			ok = !affinity.empty();
+		} else if (field == "alert_cpu_percent" || field == "alert_memory_percent"
+			|| field == "alert_tasks_percent") {
+			ok = number(val, 0, 100, n);
+			if (ok) {
+				if (field == "alert_cpu_percent") alerts.cpu = (int) n;
+				if (field == "alert_memory_percent") alerts.memory = (int) n;
+				if (field == "alert_tasks_percent") alerts.tasks = (int) n;
+			}
+		} else if (field == "alert_oom") {
+			ok = !strcasecmp(val, "yes") || !strcasecmp(val, "no");
+			alerts.oom = !strcasecmp(val, "yes");
+		} else if (field == "alert_notify_addr") {
+			alerts.address = val;
+			ok = !alerts.address.empty();
+		} else if (field == "alert_notify_recipients") {
+			alerts.recipients = val;
+			ok = !alerts.recipients.empty();
 		} else if (field == "cpu_percent") {
 			ok = cpu_percent(val, percent);
 		} else if (field == "cpu_period_us") {
@@ -182,6 +202,14 @@ static bool parse_limits(ACL_XINETD_CFG_PARSER *cfg, bool group,
 		}
 		out["cpu.max"] = decimal(quota) + " " + decimal(period);
 	}
+	if ((alerts.cpu && !out.count("cpu.max"))
+		|| (alerts.memory && !out.count("memory.max"))
+		|| (alerts.tasks && !out.count("pids.max"))) {
+		acl_msg_error("resource alert requires a matching limit at the same level");
+		return false;
+	}
+	alerts.is_group = group;
+	alerts.group = name;
 	return !group || !name.empty();
 }
 
@@ -210,12 +238,14 @@ void master_resource_groups_load()
 			&& S_ISREG(st.st_mode) ? acl_xinetd_cfg_load(path.c_str()) : NULL;
 		ResourceGroup group;
 		string name, unused;
-		if (!cfg || !parse_limits(cfg, true, group.limits, name, unused)
+		if (!cfg || !parse_limits(cfg, true, group.limits, name, unused, group.alerts)
 			|| groups.count(name)) {
 			acl_msg_error("invalid or duplicate resource group in %s", path.c_str());
 			const char *id = cfg ? acl_xinetd_cfg_get(cfg, "resource_group") : NULL;
 			if (id) invalid_groups.insert(id);
 		} else {
+			group.alerts.conf = path;
+			group.alerts.executable = "acl_master";
 			groups[name] = group;
 		}
 		if (cfg) acl_xinetd_cfg_free(cfg);
@@ -310,8 +340,22 @@ static string controllers(const Settings &limits)
 
 static bool enable(const string &dir, const Settings &limits)
 {
-	return limits.empty() || write_control(dir + "/cgroup.subtree_control",
-		controllers(limits));
+	string control = dir + "/cgroup.subtree_control";
+	if (!limits.empty() && !write_control(control, controllers(limits))) return false;
+	// Optional accounting must never prevent a service from starting.
+	if (acl_var_master_monitor_all) {
+		FILE *fp = fopen((dir + "/cgroup.controllers").c_str(), "r");
+		if (fp) {
+			char token[64];
+			while (fscanf(fp, "%63s", token) == 1) {
+				string name(token);
+				if (name == "cpu" || name == "memory" || name == "pids" || name == "io")
+					write_control(control, "+" + name);
+			}
+			fclose(fp);
+		}
+	}
+	return true;
 }
 
 // Restore removed limits on reload. Snapshot every target before the first
@@ -453,6 +497,8 @@ static bool prepare(ACL_MASTER_RESOURCE &r, const char *conf,
 	if (parent) {
 		required.insert(parent->begin(), parent->end());
 	}
+	if (r.alerts.oom || (parent && groups.find(name)->second.alerts.oom))
+		required["memory.events"] = ""; // controller only, never a limit
 	if (!enable(r.instance, required)) return false;
 
 	Changes plan;
@@ -477,6 +523,8 @@ static bool prepare(ACL_MASTER_RESOURCE &r, const char *conf,
 	leaf.group = r.group;
 	leaf.instance = r.instance;
 	++leaf.users;
+	if (parent) master_monitor_attach(r.group, groups.find(name)->second.alerts);
+	master_monitor_attach(r.leaf, r.alerts);
 	acl_msg_info("resource: %s -> %s", conf, r.leaf.c_str());
 	return true;
 }
@@ -521,11 +569,12 @@ bool master_resource_load(ACL_MASTER_SERV *serv, ACL_XINETD_CFG_PARSER *cfg)
 			serv->conf);
 		return false;
 	}
-	if (!parse_limits(cfg, false, limits, name, affinity)) {
+	ResourceAlerts alerts;
+	if (!parse_limits(cfg, false, limits, name, affinity, alerts)) {
 		acl_msg_error("invalid resource settings in %s", serv->conf);
 		return false;
 	}
-	if (!parent_signal && name.empty() && affinity.empty() && score.empty() && limits.empty()) return true;
+	if (!alerts.oom && !parent_signal && name.empty() && affinity.empty() && score.empty() && limits.empty()) return true;
 	if (!name.empty() && (invalid_groups.count(name) || !groups.count(name))) {
 		acl_msg_error("unknown or invalid resource group %s for %s",
 			name.c_str(), serv->conf);
@@ -533,6 +582,10 @@ bool master_resource_load(ACL_MASTER_SERV *serv, ACL_XINETD_CFG_PARSER *cfg)
 	}
 #ifdef __linux__
 	ACL_MASTER_RESOURCE *r = new ACL_MASTER_RESOURCE;
+	alerts.conf = serv->conf;
+	alerts.executable = serv->path;
+	if (serv->version) alerts.version = serv->version;
+	r->alerts = alerts;
 	r->refs = 1;
 	r->parent_signal = parent_signal;
 	r->oom_score_adj.swap(score);
@@ -559,11 +612,12 @@ bool master_resource_prepare(ACL_MASTER_SERV *serv)
 	// The service may have moved groups or dropped all limits since the crash.
 	if (master_resource_blocked(serv->conf)) return false;
 	ACL_MASTER_RESOURCE *r = serv->resource;
-	if (r && (!r->name.empty() || !r->limits.empty())
+	if (r && (r->alerts.oom || !r->name.empty() || !r->limits.empty())
 		&& !prepare(*r, serv->conf, r->name, r->limits)) {
 		acl_msg_error("cannot prepare resource limits for %s", serv->conf);
 		cleanup(*r);
 		r->leaf.clear();
+		r->group.clear();
 		return false;
 	}
 #else
@@ -626,6 +680,8 @@ void master_resource_release(ACL_MASTER_RESOURCE *r)
 {
 	if (!r || --r->refs) return;
 #ifdef __linux__
+	master_monitor_detach(r->group);
+	master_monitor_detach(r->leaf);
 	if (!r->leaf.empty() && --leaves[r->leaf].users == 0) {
 		leaves.erase(r->leaf);
 		cleanup(*r);
@@ -655,4 +711,35 @@ void master_resource_shutdown()
 		}
 	}
 #endif
+}
+
+void master_resource_targets(std::vector<ResourceTarget> &targets)
+{
+	typedef std::map<string, ResourceTarget> Index;
+	Index by_group, by_service;
+	for (std::map<string, ResourceGroup>::const_iterator it = groups.begin();
+		it != groups.end(); ++it) {
+		if (!invalid_groups.count(it->first)) by_group[it->first].group = it->first;
+	}
+	for (ACL_MASTER_SERV *s = acl_var_master_head; s; s = s->next) {
+		ResourceTarget &item = by_service[s->conf];
+		item.conf = s->conf;
+		item.workers = s->total_proc;
+		const ACL_MASTER_RESOURCE *r = s->resource;
+		if (!r) continue;
+		item.path = r->leaf;
+		item.score = r->oom_score_adj;
+		if (!r->name.empty()) {
+			item.group = r->name;
+			ResourceTarget &parent = by_group[r->name];
+			parent.group = r->name;
+			parent.path = r->group;
+			parent.workers += item.workers;
+			++parent.services;
+		}
+	}
+	for (Index::iterator i = by_group.begin(); i != by_group.end(); ++i)
+		targets.push_back(i->second);
+	for (Index::iterator i = by_service.begin(); i != by_service.end(); ++i)
+		targets.push_back(i->second);
 }

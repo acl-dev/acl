@@ -46,6 +46,10 @@ extern char *acl_var_master_daemon_dir;
 #define	ACL_DEF_MASTER_SERVICE_DIR		"/opt/acl/conf/service"
 extern char *acl_var_master_service_dir;
 extern char *acl_var_master_resource_dir;
+extern int acl_var_master_monitor_all;
+extern int acl_var_master_prometheus;
+extern char *acl_var_master_history_limit;
+extern char *acl_var_master_history_ttl;
 extern char *acl_var_master_cgroup_root;
 extern char *acl_var_master_orphan_policy;
 extern char *acl_var_master_orphan_timeout;

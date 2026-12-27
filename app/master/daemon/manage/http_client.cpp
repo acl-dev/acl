@@ -9,6 +9,8 @@
 #include "action/service_restart.h"
 #include "action/service_master_config.h"
 #include "http_client.h"
+#include "master/master_params.h"
+#include "master/master_stats.h"
 
 http_client::http_client(acl::aio_socket_stream *client, int rw_timeout)
 : conn_(client->get_astream())
@@ -117,11 +119,11 @@ int http_client::on_body(int status, char *data, int dlen, void *ctx)
 }
 
 void http_client::do_reply(int status, const char* cmd,
-	const acl::string& body, bool save)
+	const acl::string& body, bool save, const char *content_type)
 {
 	HTTP_HDR_RES* hdr_res = http_hdr_res_static(status);
 	http_hdr_set_keepalive(hdr_req_, hdr_res);
-	http_hdr_put_str(&hdr_res->hdr, "Content-Type", "text/json");
+	http_hdr_put_str(&hdr_res->hdr, "Content-Type", content_type);
 	http_hdr_put_int(&hdr_res->hdr, "Content-Length", (int) body.size());
 
 	acl::string buf(body.size() + 256);
@@ -144,6 +146,10 @@ static struct {
 	const char* cmd;
 	bool (http_client::*handler)(void);
 } handlers[] = {
+	{ "resource_alerts", &http_client::handle_resource_alerts },
+	{ "resource_history", &http_client::handle_resource_history },
+	{ "resource_list", &http_client::handle_resource_list },
+	{ "resource_stat", &http_client::handle_resource_stat },
 	{ "list",	&http_client::handle_list		 },
 	{ "stat",	&http_client::handle_stat		 },
 	{ "start",	&http_client::handle_start		 },
@@ -161,6 +167,15 @@ static struct {
 bool http_client::handle(void)
 {
 	const char* cmd = http_hdr_req_param(hdr_req_, "cmd");
+	const char *path = http_hdr_req_url_path(hdr_req_);
+	if (acl_var_master_prometheus && path && !strcmp(path, "/metrics") && !cmd
+		&& !strcmp(http_hdr_req_method(hdr_req_), "GET")) {
+		acl::string body;
+		master_prometheus(body);
+		do_reply(200, "metrics", body, false, "text/plain; version=0.0.4; charset=utf-8");
+		on_finish();
+		return true;
+	}
 	if (cmd == NULL || *cmd == 0) {
 		//logger_error("cmd null");
 		acl::string dummy;

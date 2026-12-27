@@ -38,6 +38,13 @@ service_directory = {install_path}/conf/service
 #resource_orphan_policy = refuse
 #resource_orphan_timeout = 10
 #resource_cleanup_interval = 60
+# Optionally enable available cpu, memory, pids and io accounting in managed groups.
+#resource_monitor_all = 1
+# History entries (1..10000), age in seconds or s/m/h/d (0 disables expiry).
+#resource_history_limit = 256
+#resource_history_ttl = 0
+# Expose GET /metrics on the existing management listener (0 disables).
+#resource_prometheus = 0
 # Whether to scan subdirectories under {install_path}/conf/service/ for service config files, 0 -- no, 1 -- yes
 scan_subdir = 1
 # File extensions to match when scanning service_directory for config files
