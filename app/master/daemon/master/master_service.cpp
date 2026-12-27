@@ -9,6 +9,7 @@
 #include "master_api.h"
 #include "master_params.h"
 #include "master.h"
+#include "master_resource.h"
 
 ACL_MASTER_SERV *acl_var_master_head = NULL;
 ACL_EVENT *acl_var_master_global_event = NULL;
@@ -50,6 +51,9 @@ int acl_master_service_start(ACL_MASTER_SERV *serv)
 	 */
 	acl_msg_info("%s: starting service %s ...", myname, serv->name);
 
+	if (!master_resource_prepare(serv)) {
+		return -1;
+	}
 	if (acl_master_listen_init(serv) == -1) {
 		acl_msg_error("%s: service %s start error", myname, serv->name);
 		return -1;
@@ -109,6 +113,10 @@ void acl_master_service_stop(ACL_MASTER_SERV *serv)
 	acl_master_status_cleanup(serv);
 	acl_master_avail_cleanup(serv);
 	acl_master_listen_cleanup(serv);
+
+	/* Existing workers keep their own reference until waitpid. */
+	master_resource_release(serv->resource);
+	serv->resource = NULL;
 }
 
 /* acl_master_restart_service - restart service after configuration reload */

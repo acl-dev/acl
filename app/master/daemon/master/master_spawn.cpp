@@ -12,6 +12,7 @@
 
 #include "master_params.h"
 #include "master.h"
+#include "master_resource.h"
 
 ACL_BINHASH *acl_var_master_child_table = NULL;
 static void master_unthrottle(ACL_MASTER_SERV *serv);
@@ -226,6 +227,11 @@ static void start_child(ACL_MASTER_SERV *serv)
 		}
 	}
 
+	if (serv->resource && !master_resource_join(serv->resource)) {
+		acl_msg_error("cannot apply resource limits for %s", serv->conf);
+		_exit(1);
+	}
+
 	/* Help programs written by golang to change runing privilege */
 	if (serv->owner && *serv->owner) {
 		acl_msg_info("%s: acl_chroot_uid %s", myname, serv->owner);
@@ -323,6 +329,7 @@ void acl_master_spawn(ACL_MASTER_SERV *serv)
 		}
 		proc = (ACL_MASTER_PROC *) acl_mycalloc(1, sizeof(ACL_MASTER_PROC));
 		proc->serv      = serv;
+		proc->resource  = master_resource_retain(serv->resource);
 		proc->pid       = pid;
 		proc->gen       = master_generation;
 		proc->avail     = 0;
@@ -384,6 +391,7 @@ static void master_delete_child(ACL_MASTER_PROC *proc)
 	acl_binhash_delete(acl_var_master_child_table, (void *) &proc->pid,
 		sizeof(proc->pid), (void (*) (void *)) 0);
 	acl_ring_detach(&proc->me);
+	master_resource_release(proc->resource);
 	acl_myfree(proc);
 }
 

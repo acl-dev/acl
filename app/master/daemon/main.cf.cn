@@ -31,6 +31,9 @@ daemon_directory = {install_path}/libexec
 log_file = {install_path}/var/log/acl_master
 # 所有服务进程的服务配置文件所在的目录
 service_directory = {install_path}/conf/service
+# 可选的 Linux cgroup v2 配置。资源组目录应放在服务扫描目录之外。
+#resource_group_directory = {install_path}/conf/resource
+#resource_cgroup_root = /sys/fs/cgroup
 # 是否扫描并行 {install_path}/conf/service/ 目录下的子目录服务配置文件，0 -- 否，1 -- 是
 scan_subdir = 1
 # 扫描 service_directory 下的配置文件时，指定的文件扩展名

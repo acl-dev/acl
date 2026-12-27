@@ -127,10 +127,14 @@ ACL_MASTER_SERV *acl_master_restart(const char *path, int *nchilden,
 	if (check_command(entry, ext) < 0) {
 		acl_msg_error("%s(%d), %s: can't restart service %s, %s",
 			__FILE__, __LINE__, __FUNCTION__, serv->path, path);
+		acl_master_ent_free(entry);
 		return NULL;
 	}
 
-	acl_master_refresh_service(entry);
+	if (acl_master_refresh_service(entry) < 0) {
+		acl_master_ent_free(entry);
+		return NULL;
+	}
 	return serv;
 }
 

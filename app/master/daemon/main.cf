@@ -31,6 +31,9 @@ daemon_directory = {install_path}/libexec
 log_file = {install_path}/var/log/acl_master
 # Directory where all service configuration files are located
 service_directory = {install_path}/conf/service
+# Optional Linux cgroup v2 settings. Keep group files outside service_directory.
+#resource_group_directory = {install_path}/conf/resource
+#resource_cgroup_root = /sys/fs/cgroup
 # Whether to scan subdirectories under {install_path}/conf/service/ for service config files, 0 -- no, 1 -- yes
 scan_subdir = 1
 # File extensions to match when scanning service_directory for config files

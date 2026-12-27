@@ -45,6 +45,8 @@ extern char *acl_var_master_daemon_dir;
 #define	ACL_VAR_MASTER_SERVICE_DIR		"service_directory"
 #define	ACL_DEF_MASTER_SERVICE_DIR		"/opt/acl/conf/service"
 extern char *acl_var_master_service_dir;
+extern char *acl_var_master_resource_dir;
+extern char *acl_var_master_cgroup_root;
 
 #define ACL_VAR_MASTER_FILE_EXTS		"file_exts"
 #define ACL_DEF_MASTER_FILE_EXTS		"cf, conf"

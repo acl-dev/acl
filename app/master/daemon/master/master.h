@@ -6,6 +6,7 @@ extern "C" {
 #endif
 
 typedef struct ACL_MASTER_PROC ACL_MASTER_PROC;
+typedef struct ACL_MASTER_RESOURCE ACL_MASTER_RESOURCE;
 typedef void (*STATUS_CALLBACK)(ACL_MASTER_PROC*, int, void*);
 
 typedef struct ACL_MASTER_NV {
@@ -61,6 +62,8 @@ typedef struct ACL_MASTER_SERV {
 	ACL_VSTREAM  *status_reader;	/* status stream */
 	ACL_RING      children;		/* linkage of children */
 	struct ACL_MASTER_SERV *next;	/* linkage of serv */
+
+	ACL_MASTER_RESOURCE *resource;
 
 	char check_fds;
 	char check_mem;
@@ -120,6 +123,7 @@ typedef int ACL_MASTER_PID;		/* pid is key into binhash table */
 
 typedef struct ACL_MASTER_PROC {
 	ACL_RING me;			/* linked in serv's children */
+	ACL_MASTER_RESOURCE *resource;   /* retained across service reload */
 	unsigned gen;			/* child generation number */
 	int      avail;			/* availability */
 	long     start;			/* start time of the process */

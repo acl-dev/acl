@@ -149,6 +149,9 @@ all: RM $(OBJ)
 	@echo ""
 	@echo "All ok! Output:$(PROG)"
 	@echo ""
+# All modules sharing the service and process layouts must be rebuilt together.
+$(OBJ): master/master.h master/master_params.h master/master_resource.h
+
 RM:
 	rm -f $(PROG)
 clean cl:

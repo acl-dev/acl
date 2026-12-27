@@ -4,6 +4,7 @@
 #include "master_params.h"
 #include "master_pathname.h"
 #include "master.h"
+#include "master_resource.h"
 
 #define EQ		!strcasecmp
 #define STR		acl_vstring_str
@@ -979,6 +980,17 @@ ACL_MASTER_SERV *acl_master_ent_load(const char *filepath)
 		return NULL;
 	}
 
+	if (!master_resource_load(serv, xcp)) {
+		/* A bad limit must not mark a live service for removal on SIGHUP. */
+		ACL_MASTER_SERV *old = acl_master_ent_find(filepath);
+		if (old) {
+			old->flags &= ~ACL_MASTER_FLAG_MARK;
+		}
+		acl_master_ent_free(serv);
+		acl_xinetd_cfg_free(xcp);
+		return NULL;
+	}
+
 	/* The other configure entries */
 	service_misc(xcp, serv);
 
@@ -1041,6 +1053,7 @@ static void __free_nv_fn(void *arg)
 
 void acl_master_ent_free(ACL_MASTER_SERV *serv)
 {
+	master_resource_release(serv->resource);
 	/*
 	 * Undo what get_master_ent() created.
 	 */

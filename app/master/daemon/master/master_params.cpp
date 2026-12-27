@@ -45,6 +45,8 @@ char *acl_var_master_owner_group;
 char *acl_var_master_daemon_dir;
 char *acl_var_master_queue_dir;
 char *acl_var_master_service_dir;
+char *acl_var_master_resource_dir;
+char *acl_var_master_cgroup_root;
 char *acl_var_master_log_file;
 char *acl_var_master_pid_file;
 char *acl_var_master_manage_addr;
@@ -53,6 +55,8 @@ char *acl_var_master_file_exts;
 char *acl_var_master_service_file;
 
 static ACL_CONFIG_STR_TABLE str_tab[] = {
+	{ "resource_group_directory", "", &acl_var_master_resource_dir },
+	{ "resource_cgroup_root", "/sys/fs/cgroup", &acl_var_master_cgroup_root },
 	{ ACL_VAR_MASTER_INET_INTERFACES, ACL_DEF_MASTER_INET_INTERFACES,
 		&acl_var_master_inet_interfaces },
 	{ ACL_VAR_MASTER_OWNER_GROUP, ACL_DEF_MASTER_OWNER_GROUP,

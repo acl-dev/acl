@@ -15,6 +15,7 @@
 #include "version.h"
 #include "master/master_params.h"
 #include "master/master.h"
+#include "master/master_resource.h"
 #include "manage/manager.h"
 
 char *var_master_procname;
@@ -292,6 +293,7 @@ int     main(int argc, char **argv)
 		|| EQ(acl_var_master_stop_kill, "on")) {
 
 		acl_master_delete_all_children();
+		master_resource_shutdown();
 	}
 
 	return 0;

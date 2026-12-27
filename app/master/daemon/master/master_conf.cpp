@@ -8,6 +8,7 @@
 
 #include "master_params.h"
 #include "master.h"
+#include "master_resource.h"
 
 /* acl_master_refresh - re-read configuration table */
 
@@ -76,6 +77,9 @@ int acl_master_refresh_service(ACL_MASTER_SERV *entry)
 	 * will run with the new configuration settings.
 	 */
 	serv->flags &= ~ACL_MASTER_FLAG_MARK;
+	if (!master_resource_prepare(entry)) {
+		return -1;
+	}
 	if (entry->flags & ACL_MASTER_FLAG_CONDWAKE) {
 		serv->flags |= ACL_MASTER_FLAG_CONDWAKE;
 	} else {
@@ -91,6 +95,7 @@ int acl_master_refresh_service(ACL_MASTER_SERV *entry)
 	serv->check_io     = entry->check_io;
 	serv->check_net    = entry->check_net;
 	serv->check_limits = entry->check_limits;
+	SWAP(ACL_MASTER_RESOURCE *, serv->resource, entry->resource);
 	SWAP(char *, serv->path, entry->path);
 	//SWAP(char *, serv->command, entry->command);
 	SWAP(char *, serv->cmdext, entry->cmdext);
@@ -201,6 +206,7 @@ static void master_load_services(void)
 
 void acl_master_start_services(void)
 {
+	master_resource_groups_load();
 	master_scan_services();
 	master_load_services();
 }
