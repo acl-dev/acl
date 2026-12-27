@@ -502,6 +502,20 @@ bool http_aclient::res_unzip_finish(zlib_stream& zstream, char* data, int dlen)
 		return this->on_http_res_finish(true) && keep_alive_;
 	}
 
+#if 0
+	// The old logic don't support FNAME/FEXTRA/FCOMMENT/FHCRC.
+
+	if (gzip_header_left_ >= dlen) {
+		logger_error("data tool small, dlen=%d gzip_header=%d",
+			dlen, (int) gzip_header_left_);
+		return false;
+	}
+
+	dlen -= gzip_header_left_;
+	data += gzip_header_left_;
+	gzip_header_left_ = 0;
+#endif
+
 	string buf(4096);
 	if (!zstream.unzip_update(data, dlen, &buf)) {
 		logger_error("unzip_update error");
@@ -541,6 +555,19 @@ bool http_aclient::res_plain(char* data, int dlen)
 
 bool http_aclient::res_unzip(zlib_stream& zstream, char* data, int dlen)
 {
+#if 0
+	// The old logic don't support FNAME/FEXTRA/FCOMMENT/FHCRC.
+
+	if (gzip_header_left_ >= dlen) {
+		gzip_header_left_ -= dlen;
+		return true;
+	}
+
+	dlen -= gzip_header_left_;
+	data += gzip_header_left_;
+	gzip_header_left_ = 0;
+#endif
+
 	string buf(4096);
 	if (!zstream.unzip_update(data, dlen, &buf)) {
 		logger_error("unzip_update error, dlen=%d", dlen);
@@ -639,6 +666,11 @@ bool http_aclient::handle_res_hdr(int status)
 	// 如果响应数据为 GZIP 压缩数据，且用户设置了自动解压功能，则需要创建
 	// 解压流对象，针对响应数据进行解压
 	if (!no_body && unzip_ && header.is_transfer_gzip() && zlib_stream::zlib_load_once()) {
+#if 0
+		// The old logic don't support FNAME/FEXTRA/FCOMMENT/FHCRC.
+		if (!zstream_->unzip_begin(false)) {
+#endif
+
 		zstream_ = NEW zlib_stream();
 		// zlib parses the gzip header and trailer itself when 16 is added to
 		// the window bits, so optional header fields such as FNAME are ok.
@@ -646,6 +678,12 @@ bool http_aclient::handle_res_hdr(int status)
 			logger_error("unzip_begin error");
 			delete zstream_;
 			zstream_ = NULL;
+#if 0
+		// The old logic don't support FNAME/FEXTRA/FCOMMENT/FHCRC.
+		} else {
+			// gzip 响应数据体前会有 10 字节的头部字段
+			gzip_header_left_ = 10;
+#endif
 		}
 	}
 
