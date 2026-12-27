@@ -2,7 +2,20 @@
 #define ACL_MASTER_RESOURCE_H
 
 #include "master.h"
+#include <string>
 
+void master_resource_recover();
+void master_resource_start_cleanup();
+bool master_resource_parent_check(const ACL_MASTER_RESOURCE *);
+bool master_resource_valid_group(const std::string &);
+#ifdef __linux__
+bool master_resource_lock();
+std::string master_resource_instance();
+std::string master_resource_service_id(const char *);
+bool master_resource_active(const std::string &);
+bool master_resource_blocked(const char *);
+void master_resource_retired(const std::string &);
+#endif
 void master_resource_groups_load();
 void master_resource_shutdown();
 bool master_resource_load(ACL_MASTER_SERV *, ACL_XINETD_CFG_PARSER *);

@@ -8,7 +8,9 @@
 #include <errno.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <signal.h>
 #ifdef __linux__
+#include <sys/prctl.h>
 #include <sched.h>
 #include <sys/vfs.h>
 #include <fcntl.h>
@@ -27,6 +29,7 @@ struct ACL_MASTER_RESOURCE {
 	unsigned refs;
 	string name;
 	string oom_score_adj; // Empty inherits the master's value; "0" resets it.
+	int parent_signal;
 	Settings limits;
 	string instance, group, leaf;
 #ifdef __linux__
@@ -91,7 +94,7 @@ static bool cpu_percent(const string &value, long long &result)
 	return result > 0;
 }
 
-static bool valid_name(const string &name)
+bool master_resource_valid_group(const string &name)
 {
 	return !name.empty() && name.size() <= 128 && name[0] != '.'
 		&& name.find_first_not_of("abcdefghijklmnopqrstuvwxyz"
@@ -123,7 +126,7 @@ static bool parse_limits(ACL_XINETD_CFG_PARSER *cfg, bool group,
 		bool ok;
 		if (field == (group ? "group" : "resource_group")) {
 			name = val;
-			ok = valid_name(name);
+			ok = master_resource_valid_group(name);
 		} else if (!group && field == "resource_scope") {
 			ok = !strcasecmp(val, "service");
 		} else if (!group && field == "cpu_affinity") {
@@ -400,12 +403,34 @@ struct Leaf {
 
 static std::map<string, Leaf> leaves;
 
+bool master_resource_active(const string &path)
+{
+	return leaves.count(path) != 0;
+}
+
+string master_resource_instance()
+{
+	const char *root = acl_var_master_cgroup_root;
+	struct statfs fs;
+	const long cgroup2_magic = 0x63677270;
+	if (*root != '/' || statfs(root, &fs) < 0 || fs.f_type != cgroup2_magic) {
+		return "";
+	}
+	return string(root) + "/acl-master-" + path_id(acl_var_master_conf_dir);
+}
+
+string master_resource_service_id(const char *conf)
+{
+	return "service-" + path_id(conf);
+}
+
 static void cleanup(const ACL_MASTER_RESOURCE &r)
 {
 	// rmdir never removes a populated cgroup, including surviving descendants.
 	if (!r.leaf.empty() && !leaves.count(r.leaf)) {
 		if (rmdir(r.leaf.c_str()) < 0 && errno != ENOENT) {
 			acl_msg_warn("resource: retaining %s: %s", r.leaf.c_str(), strerror(errno));
+			master_resource_retired(r.leaf);
 		}
 	}
 	if (!r.group.empty()) rmdir(r.group.c_str());
@@ -415,14 +440,12 @@ static void cleanup(const ACL_MASTER_RESOURCE &r)
 static bool prepare(ACL_MASTER_RESOURCE &r, const char *conf,
 	const string &name, const Settings &limits)
 {
-	const char *root = acl_var_master_cgroup_root;
-	struct statfs fs;
-	const long cgroup2_magic = 0x63677270;
-	if (*root != '/' || statfs(root, &fs) < 0 || fs.f_type != cgroup2_magic) {
-		acl_msg_error("resource: %s is not a cgroup v2 mount", root);
+	string instance = master_resource_instance();
+	if (instance.empty()) {
+		acl_msg_error("resource: %s is not a cgroup v2 mount", acl_var_master_cgroup_root);
 		return false;
 	}
-	string instance = string(root) + "/acl-master-" + path_id(acl_var_master_conf_dir);
+	if (!master_resource_lock()) return false;
 	if (!make_dir(instance)) return false;
 	r.instance = instance;
 	Settings required = limits;
@@ -440,7 +463,7 @@ static bool prepare(ACL_MASTER_RESOURCE &r, const char *conf,
 		if (!enable(r.group, required)
 			|| !plan_changes(r.group, *parent, plan)) return false;
 	}
-	string path = (r.group.empty() ? r.instance : r.group) + "/service-" + path_id(conf);
+	string path = (r.group.empty() ? r.instance : r.group) + "/" + master_resource_service_id(conf);
 	if (leaves.count(path) && leaves[path].conf != conf) {
 		acl_msg_error("resource: conflicting service paths for %s", path.c_str());
 		return false;
@@ -481,6 +504,18 @@ bool master_resource_load(ACL_MASTER_SERV *serv, ACL_XINETD_CFG_PARSER *cfg)
 {
 	string name, affinity, score;
 	Settings limits;
+	int parent_signal = 0;
+	const char *key = "master_parent_death_signal";
+	const char *value = acl_xinetd_cfg_get(cfg, key);
+	if (value) {
+		if (!strcasecmp(value, "TERM")) parent_signal = SIGTERM;
+		if (!strcasecmp(value, "KILL")) parent_signal = SIGKILL;
+		if ((!parent_signal && strcasecmp(value, "none"))
+			|| acl_array_size(acl_xinetd_cfg_get_ex(cfg, key)) != 1) {
+			acl_msg_error("invalid or duplicate %s in %s", key, serv->conf);
+			return false;
+		}
+	}
 	if (!parse_oom_score_adj(cfg, score)) {
 		acl_msg_error("invalid or duplicate oom_score_adj in %s (expected -1000..1000)",
 			serv->conf);
@@ -490,7 +525,7 @@ bool master_resource_load(ACL_MASTER_SERV *serv, ACL_XINETD_CFG_PARSER *cfg)
 		acl_msg_error("invalid resource settings in %s", serv->conf);
 		return false;
 	}
-	if (name.empty() && affinity.empty() && score.empty() && limits.empty()) return true;
+	if (!parent_signal && name.empty() && affinity.empty() && score.empty() && limits.empty()) return true;
 	if (!name.empty() && (invalid_groups.count(name) || !groups.count(name))) {
 		acl_msg_error("unknown or invalid resource group %s for %s",
 			name.c_str(), serv->conf);
@@ -499,6 +534,7 @@ bool master_resource_load(ACL_MASTER_SERV *serv, ACL_XINETD_CFG_PARSER *cfg)
 #ifdef __linux__
 	ACL_MASTER_RESOURCE *r = new ACL_MASTER_RESOURCE;
 	r->refs = 1;
+	r->parent_signal = parent_signal;
 	r->oom_score_adj.swap(score);
 	r->pinned = !affinity.empty();
 	if (r->pinned && !parse_affinity(affinity, r->cpus)) {
@@ -520,6 +556,8 @@ bool master_resource_load(ACL_MASTER_SERV *serv, ACL_XINETD_CFG_PARSER *cfg)
 bool master_resource_prepare(ACL_MASTER_SERV *serv)
 {
 #ifdef __linux__
+	// The service may have moved groups or dropped all limits since the crash.
+	if (master_resource_blocked(serv->conf)) return false;
 	ACL_MASTER_RESOURCE *r = serv->resource;
 	if (r && (!r->name.empty() || !r->limits.empty())
 		&& !prepare(*r, serv->conf, r->name, r->limits)) {
@@ -553,6 +591,29 @@ bool master_resource_join(const ACL_MASTER_RESOURCE *r)
 	(void) r;
 	return false;
 #endif
+}
+
+bool master_resource_parent_check(const ACL_MASTER_RESOURCE *r)
+{
+#ifdef __linux__
+	if (r->parent_signal) {
+		// A respawn can inherit the master's SIGTERM handler before exec.
+		if ((r->parent_signal == SIGTERM && signal(SIGTERM, SIG_DFL) == SIG_ERR)
+			|| prctl(PR_SET_PDEATHSIG, r->parent_signal, 0UL, 0UL, 0UL) < 0) {
+			acl_msg_error("resource: parent death signal: %s", strerror(errno));
+			return false;
+		}
+	}
+	// A worker orphaned before migration might have missed the new master's
+	// scan. Do not exec such a worker even when no death signal was requested.
+	if ((r->parent_signal || !r->leaf.empty()) && getppid() != acl_var_master_pid) {
+		acl_msg_warn("resource: parent exited during worker startup");
+		return false;
+	}
+#else
+	(void) r;
+#endif
+	return true;
 }
 
 ACL_MASTER_RESOURCE *master_resource_retain(ACL_MASTER_RESOURCE *r)

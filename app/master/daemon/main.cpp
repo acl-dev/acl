@@ -218,12 +218,14 @@ int     main(int argc, char **argv)
 
 	/* For the unique master service be started, first to lock file */
 	lock_service();
+	master_resource_recover();
 
 	/* just for prefork service -- zsx, 2012.3.24 */
 	acl_master_flow_init();
 
 	/* start all services processes */
 	acl_master_start_services();
+	master_resource_start_cleanup();
 
 	/* init master manager module */
 	manager::get_instance().init(acl_var_master_global_event,

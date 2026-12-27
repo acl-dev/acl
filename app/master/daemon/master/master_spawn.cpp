@@ -238,6 +238,11 @@ static void start_child(ACL_MASTER_SERV *serv)
 		acl_chroot_uid(NULL, serv->owner);
 	}
 
+	/* Credential changes clear PR_SET_PDEATHSIG. Arm it after setuid. */
+	if (serv->resource && !master_resource_parent_check(serv->resource)) {
+		_exit(1);
+	}
+
 	log_argv(serv->path, serv->args);
 
 	execvp(serv->path, serv->args->argv);

@@ -47,6 +47,9 @@ extern char *acl_var_master_daemon_dir;
 extern char *acl_var_master_service_dir;
 extern char *acl_var_master_resource_dir;
 extern char *acl_var_master_cgroup_root;
+extern char *acl_var_master_orphan_policy;
+extern char *acl_var_master_orphan_timeout;
+extern char *acl_var_master_cleanup_interval;
 
 #define ACL_VAR_MASTER_FILE_EXTS		"file_exts"
 #define ACL_DEF_MASTER_FILE_EXTS		"cf, conf"

@@ -34,6 +34,10 @@ service_directory = {install_path}/conf/service
 # Optional Linux cgroup v2 settings. Keep group files outside service_directory.
 #resource_group_directory = {install_path}/conf/resource
 #resource_cgroup_root = /sys/fs/cgroup
+# Startup orphan policy: refuse (default), terminate, kill or ignore. Times in seconds.
+#resource_orphan_policy = refuse
+#resource_orphan_timeout = 10
+#resource_cleanup_interval = 60
 # Whether to scan subdirectories under {install_path}/conf/service/ for service config files, 0 -- no, 1 -- yes
 scan_subdir = 1
 # File extensions to match when scanning service_directory for config files
