@@ -2,7 +2,7 @@
 
 Summary:        The powerful c/c++ library
 Name:           acl-libs
-Version:        3.6.8
+Version:        3.6.11
 Release:        %{release_id}
 Group:          System/Libs
 License:        LGPL3.0,IBM
