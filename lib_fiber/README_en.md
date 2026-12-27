@@ -344,12 +344,12 @@ int main(void) {
 ```
 
 ### Windows GUI sample
-There is one Windows GUI sample with libfiber in [directory](samples/WinEchod). The screen shot is ![here](res/winecho.png)  
+There is one Windows GUI sample with libfiber in [directory](samples-gui/WinEchod). The screen shot is ![here](res/winecho.png)  
 
 The server coroutine and client coroutine are all running in the same thread as the GUI, so you can operate the GUI object in server and client coroutine without worrying about the memroy collision problem. And you can write network process with sequence way, other than asynchronus callback way which is so horrible. With the libfirber for Windows GUI, the asynchronus API like CAsyncSocket should be discarded. The network APIs are intergrated with the Windows GUI seamlessly because the libfiber using GUI message pump as event driven internal.
 
 ### More SAMPLES
-You can get more samples in [samples](https://github.com/acl-dev/acl/tree/master/lib_fiber/samples), which use many APIs in [acl project](https://github.com/acl-dev/acl/) library.
+You can get more samples in [samples](https://github.com/acl-dev/acl/tree/master/lib_fiber/samples-c), which use many APIs in [acl project](https://github.com/acl-dev/acl/) library.
 ## BUILDING
 ### On Unix
 ```
@@ -373,7 +373,7 @@ fiber_client: fiber_client.c
 You can build libfiber with vc2012/vc2013/vc2019.
 
 ## Benchmark
-The picture below show the IOPS (io echo per-second) benchmark written by libfiber, comparing with the samples writen by [libmill](https://github.com/sustrik/libmill), golang and [libco](https://github.com/Tencent/libco). The samples written by libmill and libco are in [directory](benchmark), the sample written by golang is in [here](https://github.com/acl-dev/master-go/tree/master/examples/echo), and the sample written by libfiber is in [server sample directory](samples/server). The testing client is in [here](https://github.com/acl-dev/acl/tree/master/lib_fiber/samples/client2) from the [acl project](https://github.com/acl-dev/acl/).
+The picture below show the IOPS (io echo per-second) benchmark written by libfiber, comparing with the samples writen by [libmill](https://github.com/sustrik/libmill), golang and [libco](https://github.com/Tencent/libco). The samples written by libmill and libco are in [directory](benchmark), the sample written by golang is in [here](https://github.com/acl-dev/go-service/tree/master/examples/go-echod), and the sample written by libfiber is in [server sample directory](samples-c/server). The testing client is in [here](https://github.com/acl-dev/acl/tree/master/lib_fiber/samples-c/client2) from the [acl project](https://github.com/acl-dev/acl/).
 
 ![Benchmark](res/benchmark.png)
 

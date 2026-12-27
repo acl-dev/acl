@@ -424,13 +424,13 @@ int main(int argc, char *argv[])
 
 ### 3.5、基于协程的 Windows 界面网络程序
 
-在[示例目录](samples/WinEchod) 下为基于协程的 Windows 界面网络程序，程序运行截屏如![图](res/winecho.png)
+在[示例目录](samples-gui/WinEchod) 下为基于协程的 Windows 界面网络程序，程序运行截屏如![图](res/winecho.png)
 
 该 Windows 界面程序包含`网络服务器`和`网络客户端`两个功能。在运行时，服务模块和客户端模块运行在 Windows 界面线程中，因为协程库使用了 Windows 界面消息泵，所以协程模块可以与界面上元素成为`一体`而不必跨越线程，也不必使用令人烦恼的异步套接字 API。
 
 ### 3.6、更多例子
 
-在 [acl工程中](https://github.com/acl-dev/acl/tree/master/lib_fiber/samples)，有更多的示例来描述网络协程编程，当然，这些例子还大量使用了 [acl 库](https://github.com/acl-dev/acl/)中的其它库的 API。
+在 [acl工程中](https://github.com/acl-dev/acl/tree/master/lib_fiber/samples-c)，有更多的示例来描述网络协程编程，当然，这些例子还大量使用了 [acl 库](https://github.com/acl-dev/acl/)中的其它库的 API。
 
 ## 4、编译协程库
 
@@ -483,9 +483,9 @@ fiber_server: fiber_server.cpp
 ![Benchmark](res/benchmark.png)  
 其它的网络协程库有：[libmill](https://github.com/sustrik/libmill)，golang 和 [libco](https://github.com/Tencent/libco)。其中，各个库的压测示例：
 1. 基于 libmill 和 libco 的压测用例在 [目录](benchmark) 下;
-2. 基于 Golang 的压测用例在 [目录](https://github.com/acl-dev/master-go/tree/master/examples/echo)中;
-3. 基于 libfiber 的压测用例：[示例](samples/server);
-4. 客户端压测程序：https://github.com/acl-dev/acl/tree/master/lib_fiber/samples/client2
+2. 基于 Golang 的压测用例在 [目录](https://github.com/acl-dev/go-service/tree/master/examples/go-echod)中;
+3. 基于 libfiber 的压测用例：[示例](samples-c/server);
+4. 客户端压测程序：https://github.com/acl-dev/acl/tree/master/lib_fiber/samples-c/client2
 
 ## 6、API 列表  
 
