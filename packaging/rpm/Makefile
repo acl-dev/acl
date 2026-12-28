@@ -1,12 +1,15 @@
-##########################################################
-#
-#            make PKG_NAME=acl-libs
-#            make PKG_NAME=acl-master
-#
-#########################################################
-ifndef $(PKG_NAME)
-	PKG_NAME := acl-libs
-endif 
+.PHONY: all libs tar clean cl
+ifndef PKG_NAME
+all:
+	$(MAKE) libs PKG_NAME=acl-libs
+	$(MAKE) libs PKG_NAME=acl-master
+else
+all: libs
+endif
+
+# Keep the historical default for explicit targets.
+PKG_NAME ?= acl-libs
+
 PKG_VERSION = $(shell grep '^Version:' $(PKG_NAME).spec | awk '{print $$2}')
 
 PWD = $(shell pwd)
@@ -14,14 +17,12 @@ PWD = $(shell pwd)
 $(shell chmod +x control)
 DEBUGINFO=$(shell ./control debuginfo )
 
-all: libs
-
 debuginfo:
 tar:
 	@./control pack ${PKG_NAME}
 
 libs: tar
-	@mkdir -p {BUILD,BUILDROOT,SRPMS,SPECS}
+	@mkdir -p BUILD BUILDROOT SRPMS SPECS
 	@rpmbuild --define "_topdir ${PWD}" --define "_sourcedir ${PWD}" \
 		--define "_rpmdir ${PWD}" ${DEBUGINFO} -bb $(PKG_NAME).spec
 	@echo Binary PRM for $(PKG_NAME) has been created under ${PWD}/ \

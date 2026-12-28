@@ -1,8 +1,14 @@
-ifndef $(PKG_NAME)
-	PKG_NAME := acl-libs
+.PHONY: all pkg clean cl
+ifndef PKG_NAME
+all:
+	$(MAKE) pkg PKG_NAME=acl-libs
+	$(MAKE) pkg PKG_NAME=acl-master
+else
+all: pkg
 endif
 
-all: pkg
+# Keep the historical default for explicit targets.
+PKG_NAME ?= acl-libs
 
 pkg:
 	@chmod +x control

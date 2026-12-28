@@ -1,8 +1,14 @@
-ifndef $(PKG_NAME)
-	PKG_NAME := acl-libs
+.PHONY: all deb clean cl
+ifndef PKG_NAME
+all:
+	$(MAKE) deb PKG_NAME=acl-libs
+	$(MAKE) deb PKG_NAME=acl-master
+else
+all: deb
 endif
 
-all: deb
+# Keep the historical default for explicit targets.
+PKG_NAME ?= acl-libs
 
 deb:
 	@chmod +x control
