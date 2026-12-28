@@ -1,4 +1,4 @@
-%define release_id 8
+%define release_id 9
 
 Summary: acl master framework
 Name:           acl-master
@@ -97,6 +97,10 @@ fi
 %endif
 
 %changelog
+* Mon Dec 28 2026 shuxin.zheng@qq.com 3.5.5-9
+- Support live service moves without restart grants in master_web.
+- Secure service and migration journal directories on install and upgrade.
+
 * Mon Dec 28 2026 shuxin.zheng@qq.com 3.5.5-8
 - Package master_ctld and master_monitor with local service defaults.
 

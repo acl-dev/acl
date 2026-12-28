@@ -16,6 +16,8 @@ done
     cd app/master/tools/master_web
     MASTER_PATH= sh setup.sh "$stage" "$prefix"
 )
+# Both the rollback journal and service edits require trusted directories.
+chmod go-w "$conf" "$conf/service"
 for service in master_ctld master_monitor; do
     source_dir=app/master/tools/$service
     install -m 755 "$source_dir/$service" "$home/libexec/$service"

@@ -145,6 +145,7 @@ async function refresh(){
  if(page==='releases')items.releases='release_list';
  if(page==='groups')Object.assign(items,{groups:'group_list',resources:'resource_list',services:'list',files:'config_list',catalog:'catalog'});
  if(page==='files')items.files='config_list';
+ if(canConfigure()&&['overview','services','resources','files'].includes(page))items.groups='group_list';
  if(page==='accounts')items.accounts='user_list';
  if(page==='config')items.config='master_config';
  if(page==='metrics')items.metrics='metrics';
@@ -155,11 +156,17 @@ async function refresh(){
     try{const r=await request('list',{},id);return {id,services:r.data||[]}}catch(e){return{id,error:e.message}}
    }));
   }else await Promise.all(Object.entries(items).map(async([key,cmd])=>{
-   try{const r=await request(cmd,{},host);if(key==='groups'){next.online=r.online===1;next.batch=next.online&&r.batch===1}next[key]=cmd==='metrics'?r:r.data||[]}
-   catch(e){errors.push(cmd+' · '+e.message);next[key]=null}
+   try{const r=await request(cmd,{},host);if(key==='groups'){
+    next.online=r.online===1;next.batch=next.online&&r.batch===1;
+    next.members=new Map((r.members||[]).map(m=>[m.path,m]));
+   }next[key]=cmd==='metrics'?r:r.data||[]}
+   catch(e){
+    if(key!=='groups'||page==='groups')errors.push(cmd+' · '+e.message);
+    next[key]=null;
+   }
   }));
   if(epoch!==generation||!user||document.querySelector('dialog[open]'))return;
-  const online=page==='nodes'?next.nodes.some(r=>r.id===host&&!r.error):Object.keys(items).some(k=>k!=='catalog'&&next[k]!=null);
+  const online=page==='nodes'?next.nodes.some(r=>r.id===host&&!r.error):Object.keys(items).some(k=>k!=='catalog'&&(k!=='groups'||page==='groups')&&next[k]!=null);
   $('state').textContent=online?(page==='files'?tr('配置管理'):page==='accounts'?tr('本机管理'):tr('在线')):tr('连接异常');$('state').className=online?'online':'offline';
   $('warning').hidden=!errors.length;$('warning').textContent=errors.join(' / ');
   lastUpdate=new Date();updateTimestamp();
@@ -290,16 +297,18 @@ document.addEventListener('click',e=>{
  helpWindow(label+' · '+tr('服务管理'),`<p>${esc(meaning)}</p>`);
 });
 function serviceTable(overview){
- const list=services().filter(s=>match(s.conf,s.path,s.name,s.resource?.group_path||s.group_path,...(s.procs||[]).map(p=>p.pid)));
+ const list=services().filter(s=>match(s.conf,s.path,s.name,s.resource?.group_path||s.group_path,data.members?.get(s.conf)?.configured_group,...(s.procs||[]).map(p=>p.pid)));
  const rows=(overview?list.slice(0,8):list).map(s=>{
+  const member=!overview&&data.members?.get(s.conf);
   const r=s.resource||{},ops=[action(tr('详情'),'detail',s)];
+  if(member)ops.push(applyButton(member));
   if(!overview)ops.push(resourceActions(s.resource||{kind:'service',conf:s.conf}));
   if(!overview&&role('operator')){
    if(!s.stopped)ops.push(action(tr('重启'),'restart',s));
    if(!s.is_self)ops.push(action(s.stopped?tr('启动'):tr('停止'),s.stopped?'start':'stop',s,s.stopped?'link':'link warn'));
   }
   const cells=[cell(name(s.conf),s.name||s.conf),s.stopped?status(tr('已停止'),'grey'):s.proc_total?status(tr('运行中')):status(tr('待命'),'gold'),
-   esc(r.group_path||s.group_path||'—'),fmt(s.proc_total)+(s.proc_max?` <small>/ ${s.proc_max}</small>`:''),
+   member?membershipText(member):esc(r.group_path||s.group_path||'—'),fmt(s.proc_total)+(s.proc_max?` <small>/ ${s.proc_max}</small>`:''),
    usage(r.cpu_usage_percent,r.cpu_limit_percent),usage(r.memory_current,r.memory_max,true)];
   if(!overview)cells.push(esc(s.owner||'—'));
   return cells.concat(`<div class="actions">${ops.join('')}</div>`);
@@ -360,7 +369,7 @@ function resourceTree(list){
   const r=item.r;
   item.children=item.children.filter(matches);
   if(page==='groups'&&data.batch)item.paths=r.eligible?[r.conf]:item.children.flatMap(c=>c.paths);
-  return item.children.length||match(r.group_path,r.conf,r.pid,title(r),r.file?.id);
+  return item.children.length||match(r.group_path,r.conf,r.pid,title(r),r.file?.id,data.members?.get(r.conf)?.configured_group);
  }
  function visit(item,depth){
   const {key,r,children}=item;
@@ -998,6 +1007,7 @@ document.addEventListener('click',e=>{
  case 'move-many':migrationForm();break;
  case 'clear-picks':pickedServices.clear();render();break;
  case 'assign-group':assignGroup(r);break;
+ case 'apply-member':applyMembership(r);break;
  case 'edit':case 'reset':editor(r,k==='reset');break;
  case 'policy':policyDetails(r);break;
  case 'metric-help':metricHelp(r);break;
@@ -1179,9 +1189,50 @@ function accountForm(op,r){
  };
 }
 
+function membership(file){
+ const m=data.members?.get(file?.path);
+ return m&&m.id===file.id&&!file.remote?m:null;
+}
+function groupName(id){
+ return data.groups?.find(g=>g.id===id)?.lineage||id||tr('未分组');
+}
+function membershipText(m){
+ if(!m)return '';
+ const configured=esc(groupName(m.configured_group)),active=esc(groupName(m.active_group));
+ return `<div class="membership-state"><span>${tr('实际所属组')} · <b>${active}</b></span>
+  <span>${tr('配置所属组')} · ${configured} ${m.pending?status(tr('待生效'),'gold'):''}</span></div>`;
+}
+function applyButton(m){
+ return m?.can_move&&m.pending?action(tr('立即生效'),'apply-member',m):'';
+}
+async function applyMembership(m){
+ const epoch=generation;
+ modal(tr('立即生效'),empty(tr('读取服务配置…'),'refresh'));
+ try{
+  const doc=await request('config_read',{id:m.id});
+  if(epoch!==generation||!$('dialog').open)return;
+  if(doc.revision!==m.revision||doc.remote||doc.approval)throw Error(tr('文件已更新，请重新打开'));
+  await confirmMove(m,doc,m.configured_group,doc.content,$('dialog-body'));
+ }catch(err){if(epoch===generation&&$('dialog').open)modal(tr('立即生效'),empty(err.message))}
+}
+async function confirmMove(m,doc,id,content,origin){
+ const payload={id:m.id,revision:doc.revision,group:id||'-'};
+ const epoch=generation;
+ if(!m.can_move||id===m.active_group)throw Error(tr('配置中的所属组没有变化'));
+ await request('group_move_check',payload);
+ if(!origin.isConnected||epoch!==generation||!$('dialog').open)return;
+ const saved=doc.content===content;
+ modal(tr('确认在线迁移 · ')+m.id,`<p>${esc(groupName(m.active_group))} → ${esc(groupName(id))}</p>
+  <p class="sub">${tr('预检查通过。迁移时会再次核实进程和目标额度。原组内存记账可能延迟释放。')}</p>
+  ${saved?esc(tr('按已保存的资源组配置迁移，其他参数不变。')):diffText(doc.content,content)}
+  <div id="admin-error" class="alert-text"></div>
+  <div class="actions file-actions"><button data-action="close">${tr('取消')}</button>
+  <button id="move-live" class="primary">${saved?tr('立即生效'):tr('在线迁移并保存')}</button></div>`);
+ $('move-live').onclick=()=>adminWrite('group_service_move',payload);
+}
 function configTable(){
- const rows=(data.files||[]).filter(f=>f.id&&match(f.id,f.path)).map(f=>[
-  cell(f.id,(f.remote?tr('远端 · '):tr('本机 · '))+node,'config'),esc(f.path),f.publish?status(f.publish===2?tr('节点发布程序'):tr('重启服务')):status(tr('仅保存'),'grey'),action(tr('编辑与版本'),'file',f)
+ const rows=(data.files||[]).filter(f=>f.id&&match(f.id,f.path,membership(f)?.configured_group,membership(f)?.active_group)).map(f=>[
+  cell(f.id,(f.remote?tr('远端 · '):tr('本机 · '))+node,'config'),esc(f.path)+membershipText(membership(f)),f.publish?status(f.publish===2?tr('节点发布程序'):tr('重启服务')):status(tr('仅保存'),'grey'),action(tr('编辑与版本'),'file',f)+applyButton(membership(f))
  ]);
  return panel(tr('配置文件'),table([tr('标识'),tr('节点文件路径'),tr('发布策略'),tr('操作')],rows,
   keyword?tr('没有匹配的配置'):tr('请在访问文件旁的 .configs 清单中登记本机配置文件')),basket.length?action(tr('待提交 · ')+basket.length,'draft',{},'primary'):`<small>${tr("预览差异后可加入发布单")}</small>`,rows.length);
@@ -1356,6 +1407,19 @@ function fileParameters(editor,getDraft,update){
  return text=>{if(!list.hidden)renderLines(text)};
 }
 
+function groupEdit(file,doc,text){
+ const m=membership(file);
+ if(!m?.can_move||doc.approval||doc.remote||text===doc.content)return null;
+ try{
+  const old=quotaModel(doc.content),id=quotaModel(text).value('master_resource_group');
+  if(old.value('master_resource_group')===id)return null;
+  // Never silently discard changes unrelated to the group assignment.
+  const other=value=>value.replace(/^[ \t]*master_resource_group[ \t]*=[^#\n]*(?:\n|$)/gim,'');
+  const onlyGroup=old.update([['master_resource_group',id]])===text||
+   other(doc.content)===other(text);
+  return {m,id,onlyGroup};
+ }catch{return null}
+}
 function fileEditor(file,doc,candidate=doc.content){
  const base={id:file.id,revision:doc.revision};
  const versions=(doc.data||[]).filter(v=>v.version).sort((a,b)=>b.timestamp-a.timestamp);
@@ -1371,7 +1435,7 @@ function fileEditor(file,doc,candidate=doc.content){
   <textarea aria-label="${tr("配置内容")}" id="source" spellcheck="false" wrap="off"></textarea>
   <div id="comparison"></div><div class="alert-text" role="alert" id="admin-error"></div>
   <div class="actions file-actions"><button data-action="close">${tr("取消")}</button><button id="validate">${tr("参数校验")}</button><button id="compare">${tr("预览差异")}</button>
-  <button class="primary" id="enqueue" hidden>${tr("加入发布单")}</button><button class="primary" id="commit" hidden>${tr("确认保存")}</button><button id="publish" class="danger" hidden>${tr("发布并重启")}</button></div>`);
+  <button class="primary" id="save-move" hidden>${tr("在线迁移并保存")}</button><button class="primary" id="enqueue" hidden>${tr("加入发布单")}</button><button class="primary" id="commit" hidden>${tr("确认保存")}</button><button id="publish" class="danger" hidden>${tr("发布并重启")}</button></div>`);
  const editor=$('source'),version=$('version'),commit=$('commit'),compare=$('compare');
  if(doc.publish===2)$('publish').textContent=tr('发布并验证');
  editor.value=candidate;
@@ -1381,7 +1445,7 @@ function fileEditor(file,doc,candidate=doc.content){
   try{quotaForm(file,doc,draft)}catch(e){$('admin-error').textContent=e.message}
  };
  function invalidate(){
-  preview=null;commit.hidden=$('publish').hidden=$('enqueue').hidden=true;$('comparison').replaceChildren();$('admin-error').textContent='';
+  preview=null;$('save-move').hidden=commit.hidden=$('publish').hidden=$('enqueue').hidden=true;$('comparison').replaceChildren();$('admin-error').textContent='';
  }
  function show(text){
   preview=text;
@@ -1390,7 +1454,19 @@ function fileEditor(file,doc,candidate=doc.content){
   $('enqueue').hidden=!doc.publish||text===doc.content;
   $('publish').hidden=!doc.publish||commit.hidden;
   if(doc.approval)$('comparison').insertAdjacentHTML('afterbegin',`<p class="sub">${tr("此文件需要其他账号审批，请加入发布单。")}</p>`);
-  commit.textContent=version.value?tr('确认回滚'):tr('确认保存');
+  const edit=!version.value&&groupEdit(file,doc,text);
+  commit.textContent=version.value?tr('确认回滚'):edit?tr('仅保存'):tr('确认保存');
+  const move=$('save-move');
+  move.hidden=!edit||!edit.onlyGroup||edit.id===edit.m.active_group;
+  if(edit&&!edit.onlyGroup&&edit.id!==edit.m.active_group)$('comparison').insertAdjacentHTML('afterbegin',`<p class="warn">${tr('还修改了其他参数，请先仅保存，再点击立即生效迁移资源组。')}</p>`);
+  move.onclick=async()=>{
+   move.disabled=true;
+   try{
+    await request('config_validate',{...base,content:text});
+    if(move.isConnected&&preview===text)await confirmMove(edit.m,doc,edit.id,text,move);
+   }catch(err){if(move.isConnected)$('admin-error').textContent=err.message}
+   finally{move.disabled=false}
+  };
   $('comparison').scrollIntoView({block:'nearest'});
  }
  const refreshParams=fileParameters(editor,()=>draft,text=>{
@@ -1721,7 +1797,7 @@ function quotaForm(file,doc,draft){
   <p>${tr("100% 表示一个 CPU 核心。内存可填 256M、1G 等，纯数字为字节。清空已有值会删除对应配置。")}</p>
   ${model.group?'':`<div class="grid">${input('master_resource_group',[tr('所属资源组'),tr('已存在的资源组名')])}${input(model.score,[tr('OOM 分数调整'),tr('-1000 至 1000')])}</div>`}
   ${sections}
-  <p class="sub">${doc.publish===1?tr('发布并重启后生效，可能短暂中断服务。'):doc.publish===2?tr('发布时将执行节点发布程序。'):tr('此文件仅支持保存，之后需按服务要求重启或重载。')}${tr("已有动态额度覆盖优先于配置。")}</p>
+  <p class="sub">${doc.publish===1?tr('发布并重启后生效，可能短暂中断服务。'):doc.publish===2?tr('发布时将执行节点发布程序。'):membership(file)?.can_move?tr('资源组可在线迁移，其他参数需另行生效。'):tr('此文件仅支持保存，之后需按服务要求重启或重载。')}${tr("已有动态额度覆盖优先于配置。")}</p>
   <div class="alert-text" role="alert" id="quota-error"></div>
   <div class="actions file-actions"><button type="button" data-action="close">${tr("取消")}</button>
   <button class="primary" type="submit">${tr("校验并预览差异")}</button></div></form>`);
@@ -1732,7 +1808,7 @@ function quotaForm(file,doc,draft){
   button.disabled=true;
   try{
    const content=model.update(new FormData(form));
-   if(content===doc.content)throw Error(tr('资源配置没有变化'));
+   if(content===doc.content&&(!online||id===m.active_group))throw Error(tr('资源配置没有变化'));
    await request('config_validate',{id:file.id,revision:doc.revision,content});
    if(form.isConnected&&$('dialog').open)fileEditor(file,doc,content);
   }catch(err){if(form.isConnected)$('quota-error').textContent=err.message}
@@ -1847,7 +1923,7 @@ function quotaControls(model){
 function migrationFiles(){
  const running=new Set((data.resources||[]).filter(r=>r.kind==='service').map(r=>r.conf));
  const self=new Set((data.services||[]).filter(s=>s.is_self).map(s=>s.conf));
- return (data.files||[]).filter(f=>f.publish===1&&!f.approval&&running.has(f.path)&&!self.has(f.path));
+ return (data.files||[]).filter(f=>membership(f)?.can_move&&!f.approval&&running.has(f.path)&&!self.has(f.path));
 }
 
 $('view').addEventListener('change',e=>{
@@ -1926,7 +2002,11 @@ function groupTable(){
     cpu=fmt(s.cpu_limit_percent,'%');memory=bytes(s.memory_max);tasks=fmt(s.tasks_max);
     ops=action(tr('详情'),'resource',s);
    }
-   if(f)ops+=action(tr('设置所属组'),'assign-group',f);
+   if(f){
+    const m=membership(f);
+    detail=membershipText(m)+(m?.can_move?tr('可在线迁移'):detail);
+    ops+=applyButton(m)+action(tr('设置所属组'),'assign-group',f);
+   }
   }
   const cells=[object,status(state,state===tr('运行中')?'':'grey'),detail,cpu,memory,tasks,ops];
   if(data.batch)cells.unshift(picker);
@@ -1992,9 +2072,10 @@ async function assignGroup(file){
   const model=quotaModel(doc.content),current=model.value('master_resource_group');
   if(model.group)throw Error(tr('请选择服务配置'));
   const running=data.resources?.find(r=>r.kind==='service'&&r.conf===file.path);
-  const online=data.online&&running&&doc.publish===1&&!doc.approval;
+  const m=membership(file);
+  const online=data.online&&running&&m?.can_move&&!doc.approval&&!doc.remote;
   modal(tr('设置所属组 · ')+file.id,`<form id="membership">
-   <p class="sub">${esc(file.path)}</p><p>${tr("配置中的组 · ")}${esc(current||tr('未分组'))}</p>
+   <p class="sub">${esc(file.path)}</p>${m?membershipText({...m,configured_group:current,pending:current!==m.active_group}):esc(tr('配置中的组 · ')+groupName(current))}
    <label>${tr("目标资源组")}<select name="group"><option value="">${tr("不加入资源组")}</option>${groupOptions(current)}</select></label>
    <p class="sub">${online?tr('在线迁移会保留进程、服务和 worker 额度，并保存配置。已分配的内存可能继续计入原组，直到释放。'):tr('通过原配置发布流程修改归属，保留服务及 worker 自身额度。')}</p>
    <div class="alert-text" id="admin-error"></div><div class="actions">
@@ -2007,19 +2088,11 @@ async function assignGroup(file){
     if(id&&!data.resources?.some(r=>r.kind==='group'&&r.group_path===group?.lineage))
      throw Error(tr('目标组尚未加载，请先重载实例'));
     const content=model.update([['master_resource_group',id]]);
-    if(content===doc.content)throw Error(tr('配置中的所属组没有变化'));
+    if(content===doc.content&&(!online||id===m.active_group))throw Error(tr('配置中的所属组没有变化'));
     await request('config_validate',{id:file.id,revision:doc.revision,content});
     if(!form.isConnected||!$('dialog').open)return;
-    if(!online)return fileEditor(file,doc,content);
-    const payload={id:file.id,revision:doc.revision,group:id||'-'};
-    await request('group_move_check',payload);
-    if(!form.isConnected||!$('dialog').open)return;
-    modal(tr('确认在线迁移 · ')+file.id,`<p>${esc(running.group_path||tr('未分组'))} → ${esc(group?.lineage||tr('未分组'))}</p>
-     <p class="sub">${tr("预检查通过。迁移时会再次核实进程和目标额度。原组内存记账可能延迟释放。")}</p>
-     ${diffText(doc.content,content)}<div id="admin-error" class="alert-text"></div>
-     <div class="actions file-actions"><button data-action="close">${tr("取消")}</button>
-     <button id="move-live" class="primary">${tr("在线迁移并保存")}</button></div>`);
-    $('move-live').onclick=()=>adminWrite('group_service_move',payload);
+    if(!online||id===m.active_group)return fileEditor(file,doc,content);
+    await confirmMove(m,doc,id,content,form);
    }catch(err){if(form.isConnected)$('admin-error').textContent=err.message}
   };
  }catch(err){if(epoch===generation&&$('dialog').open)modal(tr('设置所属组'),empty(err.message))}
@@ -2054,7 +2127,7 @@ function migrationForm(g){
  }).join('');
  modal(title,`<form id="migration">
   ${tree?`<p>${tr("将同时迁移所有子组及以下服务，保留各层额度。")}</p>`+table([tr('配置路径'),tr('当前资源组'),tr('进程数')],affected.map(describe),tr('当前无运行服务')):
-   '<fieldset><legend>'+(pickedServices.size?tr('已选服务 · ')+files.length:tr('选择 1 至 32 个服务'))+'</legend>'+ (choices||tr('没有可直接发布的服务'))+'</fieldset>'}
+   '<fieldset><legend>'+(pickedServices.size?tr('已选服务 · ')+files.length:tr('选择 1 至 32 个服务'))+'</legend>'+ (choices||tr('没有可在线迁移的服务'))+'</fieldset>'}
   <label>${tree?tr('新父组'):tr('目标资源组')}<select name="dest">
   <option value="-">${tree?tr('提升为顶层组'):tr('移出资源组')}</option>${groupOptions(g?.parent,g?.id)}</select></label>
   <p class="sub">${tr("迁移会保存配置。已分配的内存可能继续计入原组，直到释放。")}</p>

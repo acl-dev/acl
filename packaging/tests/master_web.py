@@ -59,7 +59,60 @@ def check_services(home):
     raise AssertionError('master_monitor did not log the test alert')
 
 
-def exercise(call, home):
+def migrate(call, home):
+    targets = ('master_ctld', 'master_monitor')
+
+    def members():
+        result = call('group_list')
+        assert result['online'] and result['batch']
+        return {m['id']: m for m in result['members']}
+
+    def workers():
+        rows = call('list')['data']
+        return {Path(s['conf']).stem: sorted(p['pid'] for p in s['procs'])
+                for s in rows}
+
+    before = workers()
+    assert all(len(before[name]) == 1 for name in SERVICES)
+    assert not members()['master_web']['can_move']
+    for name in targets:
+        doc = call('config_read', id=name)
+        assert not doc.get('publish')
+        text = doc['content']
+        end = text.rindex('}')
+        updated = text[:end] + '\tmaster_resource_group = tools\n' + text[end:]
+        call('config_save', id=name, revision=doc['revision'], content=updated)
+    rows = members()
+    for name in targets:
+        row = rows[name]
+        assert row['pending'] and row['can_move'] and not row['active_group']
+        assert row['configured_group'] == 'tools'
+        call('group_move_check', id=name, group='tools', revision=row['revision'])
+    selected = ','.join(i + ':' + rows[i]['revision'] for i in targets)
+    call('group_batch_check', id='tools', members=selected)
+    tx = call('group_batch_move', id='tools', members=selected)['transaction']
+    rows = members()
+    for name in targets:
+        row = rows[name]
+        assert row['active_group'] == 'tools' and not row['pending']
+        pid = before[name][0]
+        entry = Path(f'/proc/{pid}/cgroup').read_text().strip()
+        assert entry.startswith('0::/') and '/group-tools/' in entry
+        leaf = Path('/sys/fs/cgroup') / entry[4:]
+        assert str(pid) in (leaf / 'cgroup.procs').read_text().split()
+        quota, period = map(int, (leaf.parent / 'cpu.max').read_text().split())
+        assert quota * 100 == 80 * period
+    assert workers() == before
+    check_services(home)
+    for name in targets:
+        call('group_service_move', id=name, group='-', revision=rows[name]['revision'])
+    rows = members()
+    assert all(not rows[i]['active_group'] and not rows[i]['pending'] for i in targets)
+    assert workers() == before
+    print('tools batch move, kernel CPU 80%, single detach OK', tx, before)
+
+
+def exercise(call, home, existing):
     check_services(home)
     entries = {row['id'] for row in call('config_list')['data']}
     assert entries == {'main', *SERVICES}, entries
@@ -81,7 +134,7 @@ def exercise(call, home):
         print(name, 'read, backup, save, stale rejection, restore OK')
 
     result = call('group_list')
-    assert not result['data']
+    assert {g['id'] for g in result['data']} == set(existing)
     live = bool(result.get('online'))
     if sys.platform == 'linux':
         assert live, 'expected online Linux resource groups'
@@ -90,6 +143,12 @@ def exercise(call, home):
     def revision(name):
         return next(row['revision'] for row in call('group_list')['data']
                     if row['id'] == name)
+
+    if live:
+        call('group_live_create', id='tools',
+             content='resource_group = tools\nresource_cpu_percent = 80\n')
+        migrate(call, home)
+        call('group_live_delete', id='tools', revision=revision('tools'))
 
     parent = 'resource_group = parent\nresource_cpu_percent = 80\n'
     child = 'resource_group = child\nresource_parent = parent\n'
@@ -125,15 +184,18 @@ master_maxproc = 1
         time.sleep(1)
     for name in ['child', 'parent']:
         call(prefix + 'delete', id=name, revision=revision(name))
-    assert not call('group_list')['data']
+    assert {g['id'] for g in call('group_list')['data']} == set(existing)
     print(prefix, 'nested create, quota edit, delete OK')
 
 
-def test(installed):
+def test(installed, existing=()):
     service = installed / 'conf/service'
+    for directory in (service.parent, service):
+        assert not directory.stat().st_mode & 0o022, directory
     if (installed.resolve() == Path(PREFIX).resolve() or
             {p.stem for p in service.iterdir()} != set(SERVICES) or
-            any((installed / 'conf/resource').iterdir())):
+            {f.name for f in (installed / 'conf/resource').iterdir()} !=
+            {name + '.cf' for name in existing}):
         raise ValueError('Use a clean, isolated installation')
     with tempfile.TemporaryDirectory(prefix='aclweb-', dir='/tmp') as tmp:
         home = Path(tmp).resolve()
@@ -180,7 +242,7 @@ def test(installed):
                     break
                 except (OSError, http.client.HTTPException):
                     time.sleep(.1)
-            exercise(call, home)
+            exercise(call, home, existing)
         finally:
             if proc.poll() is None:
                 proc.terminate()

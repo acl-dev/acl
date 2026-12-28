@@ -16,6 +16,14 @@ missing() {
     [ ! -e "$1" ]
 }
 
+# Upgrades may retain directories installed with a permissive build umask.
+for dir in "$conf" "$conf/service"; do
+    if ! missing "$dir"; then
+        test -d "$dir"
+        chmod go-w "$dir"
+    fi
+done
+
 if missing "$conf/resource"; then
     mkdir "$conf/resource"
 fi

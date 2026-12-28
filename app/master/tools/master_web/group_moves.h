@@ -1,4 +1,58 @@
-// All service identifiers come from the node's publish allowlist.
+// Moving a registered service only patches master_resource_group.
+// Respect approval and custom deployment rules even for aliased paths.
+bool movable(const admin::Deployment& policy, const Strings& files,
+	const string& path)
+{
+	if (path.empty() || path == console_path)
+		return false;
+	bool found = false;
+	for (const auto& item : files) {
+		if (item.second != path)
+			continue;
+		if (policy.mode(item.first) == 2 ||
+			policy.review.count(item.first))
+			return false;
+		found = true;
+	}
+	return found;
+}
+
+// Keep the original group_list data array intact for older clients.
+void memberships(acl::json& out, const string& node,
+	const admin::Deployment& policy, acl::json& state, bool online)
+{
+	Strings files, active;
+	if (admin::config_map(node, files) != 200)
+		return;
+	json_node* list = rows(state);
+	for (auto* v = list->first_child(); v; v = list->next_child())
+		if (field(*v, "kind") == "service")
+			active[field(*v, "conf")] = field(*v, "group");
+
+	json_node& members = out.create_array();
+	for (const auto& file : files) {
+		const string& path = file.second;
+		if (!active.count(path))
+			continue;
+		Document doc;
+		Parameters values;
+		if (!doc.read_file(path, false) || !values.parse(doc.text))
+			continue;
+		string id = values.values["master_resource_group"];
+		bool can = online && movable(policy, files, path);
+		json_node& row = out.create_node();
+		row.add_text("id", file.first.c_str())
+			.add_text("path", path.c_str())
+			.add_text("revision", doc.rev.c_str())
+			.add_text("configured_group", id.c_str())
+			.add_text("active_group", active[path].c_str())
+			.add_number("pending", id != active[path] ? 1 : 0)
+			.add_number("can_move", can ? 1 : 0);
+		members.add_child(row);
+	}
+	out.get_root().add_child("members", members);
+}
+
 struct MovePlan {
 	Strings args, files;
 	Names selected;
@@ -10,9 +64,9 @@ struct MovePlan {
 	{
 		size_t sep = item.find(':');
 		string id = item.substr(0, sep);
-		msg = "只允许直接发布的服务，不允许重复或迁移控制台";
+		msg = "服务不可迁移或重复选择";
 		if (sep == string::npos || !files.count(id) ||
-			p.mode(id) != 1 || p.review.count(id) ||
+			!movable(p, files, files.at(id)) ||
 			!selected.insert(id).second)
 			return 403;
 		Call target;
@@ -86,7 +140,7 @@ struct MovePlan {
 			target.path = field(*v, "conf");
 			bool self = false;
 			if (!registered(addr, target, self) || self ||
-				!allowed(p, target.path))
+				!movable(p, files, target.path))
 				return 403;
 		}
 		args["parent"] = parent;
@@ -100,17 +154,6 @@ struct MovePlan {
 			!admin::private_folder(dir))
 			return 500;
 		return admin::snapshot(dir, g.doc, a.user.name, c.cmd, version);
-	}
-
-	bool allowed(const admin::Deployment& p, const string& path)
-	{
-		for (const auto& kv : files) {
-			if (kv.second != path)
-				continue;
-			return p.mode(kv.first) == 1 &&
-				!p.review.count(kv.first);
-		}
-		return false;
 	}
 
 	int run(Access& a, Call& c, json_node& input,

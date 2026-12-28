@@ -112,10 +112,10 @@ int move_service(Access& a, const Call& c, json_node& input,
 {
 	Strings files;
 	const string& addr = a.nodes.at(c.node);
-	msg = "仅支持已授权直接发布的本机服务，不允许迁移控制台";
+	msg = "仅可迁移已登记且无需审批或自定义发布的本机服务";
 	if (admin::config_map(c.node, files) != 200 ||
-		!files.count(c.path) || policy.mode(c.path) != 1 ||
-		policy.review.count(c.path))
+		!files.count(c.path) ||
+		!movable(policy, files, files.at(c.path)))
 		return 403;
 	Call target;
 	target.path = files.at(c.path);
@@ -293,11 +293,16 @@ bool handle(HttpRequest& req, HttpResponse& res, json_node& input,
 		store.render(out);
 		acl::json state;
 		const string& addr = a.nodes.at(c.node);
-		if (supervisor(addr) > 1 && fetch(addr, "resource_list", state)
-			&& field(state.get_root(), "online_groups") == "1")
-			root.add_number("online", 1);
-		if (field(state.get_root(), "batch_moves") == "1")
-			root.add_number("batch", 1);
+		if (fetch(addr, "resource_list", state)) {
+			auto& info = state.get_root();
+			bool online = supervisor(addr) > 1 &&
+				field(info, "online_groups") == "1";
+			if (online)
+				root.add_number("online", 1);
+			if (field(info, "batch_moves") == "1")
+				root.add_number("batch", 1);
+			memberships(out, c.node, policy, state, online);
+		}
 		root.add_number("status", 200);
 		return send(res, 200, root.to_string().c_str());
 	}

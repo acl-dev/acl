@@ -1,6 +1,15 @@
 'use strict';
 // UI strings are keyed by the original Chinese text. External data stays untouched.
 const english={
+ "实际所属组": "Active group",
+ "配置所属组": "Configured group",
+ "可在线迁移": "Live migration available",
+ "待生效": "Pending",
+ "立即生效": "Apply now",
+ "按已保存的资源组配置迁移，其他参数不变。": "Apply the saved group assignment only. Other settings will stay unchanged.",
+ "还修改了其他参数，请先仅保存，再点击立即生效迁移资源组。": "Other settings changed too. Save only, then use Apply now to move the service.",
+ "没有可在线迁移的服务": "No services are eligible for live migration.",
+ "资源组可在线迁移，其他参数需另行生效。": "Group changes can be applied live. Apply other settings separately.",
  "搜索名称、路径或进程编号": "Search by name, path or PID",
  "搜索服务": "Search services",
  "按配置文件路径、程序路径、监听地址、资源组路径或工作进程编号筛选当前节点上的服务。支持部分匹配，清空后显示全部可见服务。": "Filter services on this node by configuration path, executable path, listening address, group path or worker PID. Partial matches are supported. Clear the search to show all visible services.",
@@ -1139,6 +1148,8 @@ const english={
 
 // Only translate messages returned by the management API.
 const serverMessages={
+ "服务不可迁移或重复选择": "This service cannot be moved or was selected twice.",
+ "仅可迁移已登记且无需审批或自定义发布的本机服务": "Only registered local services without approval or custom deployment rules can move.",
  " 到 ": " to ",
  " 已写入，但历史清理失败": " saved, but history cleanup failed",
  " 的整数": " (integer)",
