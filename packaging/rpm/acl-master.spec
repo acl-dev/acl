@@ -1,4 +1,4 @@
-%define release_id 10
+%define release_id 11
 
 Summary: acl master framework
 Name:           acl-master
@@ -32,11 +32,18 @@ make -j 4 -C app/master/tools/master_web
 mkdir -p $RPM_BUILD_ROOT/opt/soft/services/
 make install_master  DESTDIR=$RPM_BUILD_ROOT
 sh packaging/stage-master.sh "$RPM_BUILD_ROOT"
+conf=$RPM_BUILD_ROOT/opt/soft/acl-master/conf
+cp -p "$conf/main.cf" "$conf/main.cf.default"
 
 %clean
 rm -rf %{buildroot}
 
 %post
+# Keep the previous export policy even for an unmodified older main.cf.
+conf=/opt/soft/acl-master/conf
+if [ ! -e "$conf/main.cf" ] && [ ! -L "$conf/main.cf" ]; then
+    (umask 077; set -C; cat "$conf/main.cf.default" > "$conf/main.cf") || exit 1
+fi
 /bin/sh /opt/soft/acl-master/sh/master-init.sh || exit 1
 if [ "$1" = "1" ]; then
     echo "starting acl_master ..."
@@ -76,7 +83,8 @@ fi
 %files
 %defattr(-,root,root)
 /opt/soft/acl-master/bin/master_ctl
-%config(noreplace) /opt/soft/acl-master/conf/main.cf
+/opt/soft/acl-master/conf/main.cf.default
+%ghost %config(noreplace) /opt/soft/acl-master/conf/main.cf
 %config(noreplace) /opt/soft/acl-master/conf/main.cf.cn
 %dir /opt/soft/acl-master/conf/service
 %config(noreplace) /opt/soft/acl-master/conf/service/master_web.cf
@@ -97,6 +105,9 @@ fi
 %endif
 
 %changelog
+* Mon Dec 28 2026 ACL maintainers 3.5.5-11
+- Enable Prometheus metrics on new installations and preserve existing main.cf.
+
 * Mon Dec 28 2026 shuxin.zheng@qq.com 3.5.5-9
 - Support live service moves without restart grants in master_web.
 - Secure service and migration journal directories on install and upgrade.

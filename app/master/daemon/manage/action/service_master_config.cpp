@@ -21,6 +21,10 @@ bool service_master_config::run(acl::json& json)
 	res.msg    = "ok";
 
 	res.data["config_directory"] = acl_var_master_conf_dir;
+	res.data["resource_prometheus"] =
+		acl_var_master_prometheus ? "1" : "0";
+	res.data["resource_monitor_all"] =
+		acl_var_master_monitor_all ? "1" : "0";
 	res.data["resource_group_directory"] = acl_var_master_resource_dir;
 	res.data[ACL_VAR_MASTER_STOP_KILL] = acl_var_master_stop_kill;
 	res.data[ACL_VAR_MASTER_THROTTLE_TIME] =

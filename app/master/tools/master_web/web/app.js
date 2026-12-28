@@ -162,12 +162,13 @@ async function refresh(){
     next.members=new Map((r.members||[]).map(m=>[m.path,m]));
    }next[key]=cmd==='metrics'?r:r.data||[]}
    catch(e){
-    if(key!=='groups'||page==='groups')errors.push(cmd+' · '+e.message);
+    if(key==='metrics'&&epoch===generation)await diagnoseMetrics(next,host,e);
+    else if(key!=='groups'||page==='groups')errors.push(cmd+' · '+e.message);
     next[key]=null;
    }
   }));
   if(epoch!==generation||!user||document.querySelector('dialog[open]'))return;
-  const online=page==='nodes'?next.nodes.some(r=>r.id===host&&!r.error):Object.keys(items).some(k=>k!=='catalog'&&(k!=='groups'||page==='groups')&&next[k]!=null);
+  const online=page==='metrics'?next.metrics!=null||!!next.probe:page==='nodes'?next.nodes.some(r=>r.id===host&&!r.error):Object.keys(items).some(k=>k!=='catalog'&&(k!=='groups'||page==='groups')&&next[k]!=null);
   $('state').textContent=online?(page==='files'?tr('配置管理'):page==='accounts'?tr('本机管理'):tr('在线')):tr('连接异常');$('state').className=online?'online':'offline';
   $('warning').hidden=!errors.length;$('warning').textContent=errors.join(' / ');
   lastUpdate=new Date();updateTimestamp();
@@ -571,7 +572,54 @@ function metricHelp({name,label,description,unit,type,value,tags}){
   <dt>${tr('标签')}</dt><dd class="mono">${esc(tags||'—')}</dd></dl>`);
 }
 
+// Probe the same node only after a failed scrape. Older masters do not
+// report the switch, and monitoring-only accounts cannot read main.cf.
+async function diagnoseMetrics(next,host,err){
+ next.metricsError=err.message;
+ if(!user||err.status===403)return;
+ const admin=role('admin');
+ try{
+  const r=await request(admin?'master_config':'list',{},host);
+  next.probe=admin?(Array.isArray(r.data)?Object.assign({},...r.data):r.data):{};
+ }catch{next.probe=null}
+}
+function metricGuide(){
+ const cfg=data.probe;
+ const retry=`<button class="primary" data-action="refresh">${icon('refresh')}${tr('重新检测')}</button>`;
+ const guide=(title,content,link='')=>panel(title,`<div class="metric-guide">${content}
+  <div class="actions">${link}${retry}</div></div>`);
+ if(data.metrics!=null)return guide(tr('指标导出已开启，暂无采样数据'),
+  tr('请在资源监控中确认该节点已加载服务或资源组，稍后重新检测。'),
+  `<button data-page="resources">${tr('资源监控')}</button>`);
+ if(!cfg)return guide(tr('无法读取节点指标'),
+  `<p>${tr('请先在节点管理中检查所选节点的连接和访问权限。')}</p>
+  <p class="sub">${esc(data.metricsError)}</p>`,
+  `<button data-page="nodes">${tr('节点管理')}</button>`);
+ const link=role('admin')?`<button data-page="config">${tr('查看主配置')}</button>`:'';
+ if(String(cfg.resource_prometheus)==='1')return guide(tr('指标导出已开启，但读取失败'),
+  tr('请检查管理地址及代理是否允许 GET /metrics，并查看 acl_master 日志。'),link);
+ const title=String(cfg.resource_prometheus)==='0'?tr('此节点尚未开启指标导出'):tr('节点在线，请检查指标导出设置');
+ const dir=String(cfg.config_directory||'').replace(/\/+$/,'');
+ const standard='/opt/soft/acl-master/conf';
+ const path=dir?dir+'/main.cf':standard+'/main.cf';
+ const command=!dir||dir===standard?'<pre>sudo sh /opt/soft/acl-master/sh/master.sh reload</pre>':
+  `<p>${tr('自定义安装请核对主进程 PID，再向该 acl_master 发送 SIGHUP。')}</p>`;
+ return guide(title,`<p>${tr('本页直接读取 acl_master 的实时指标，无需另装 Prometheus。请由管理员在目标节点操作。')}</p>
+  <ol>
+   <li><b>${tr('编辑主配置文件')}</b>
+    <p>${dir?'':tr('标准安装示例')} <code>${esc(path)}</code></p>
+    <p>${tr('找到 resource_prometheus，去掉行首的 # 并将值改为 1。没有此项时添加一行，避免重复。')}</p>
+    <pre>resource_prometheus = 1</pre></li>
+   <li><b>${tr('保存并重载目标实例')}</b>
+    <p>${tr('请先核对实例路径。重载会同时读取其他已保存的配置变更。')}</p>${command}</li>
+   <li><b>${tr('返回此页，点击「重新检测」')}</b>
+    <p>${tr('指标复用现有管理地址，无需开放新端口。')}</p></li>
+  </ol>`,link);
+}
 function metrics(){
+ const samples=/^[^#\s]/m.test(data.metrics||'');
+ $('search').hidden=!samples;
+ if(!samples)return metricGuide();
  const definitions=metricDefinitions(),help=new Map(),types=new Map(),rows=[];
  for(const sample of (data.metrics||'').split(/\r?\n/)){
   if(!sample)continue;
@@ -598,6 +646,8 @@ function metrics(){
 
 function mainConfigDefinitions(){
  return {
+  resource_prometheus:[tr('启用指标导出'),tr('设为 1 后可在管理地址通过 GET /metrics 读取指标。')],
+  resource_monitor_all:[tr('完整资源监控'),tr('在受管控制组中启用可用的处理器、内存、任务和读写统计。')],
   daemon_directory:[tr('服务程序目录'),tr('服务配置中的 master_command 使用相对路径时，acl_master 从此目录查找可执行程序。绝对路径直接使用。')],
   file_exts:[tr('服务配置文件扩展名'),tr('扫描服务配置目录时，只加载扩展名匹配的文件。多个扩展名可用逗号、分号或空白分隔，开头的点可省略。')],
   log_file:[tr('主进程日志文件'),tr('acl_master 主进程的日志路径。排查服务启动、重载或子进程异常退出问题时，可先查看此文件。')],
@@ -618,8 +668,8 @@ function mainConfigValue(key,value){
  if(value==='')return tr('未设置');
  if(key==='reload_timeout'||key==='start_timeout')return value+' '+tr('毫秒');
  if(key==='service_throttle_time')return value+' '+tr('秒');
- if(key==='scan_subdir'||key==='stop_kill'){
-  const enabled=/^(yes|true|on)$/i.test(value);
+ if(['scan_subdir','stop_kill','resource_prometheus','resource_monitor_all'].includes(key)){
+  const enabled=/^(1|yes|true|on)$/i.test(value);
   return (enabled?tr('已开启'):tr('已关闭'))+' ('+value+')';
  }
  return value;

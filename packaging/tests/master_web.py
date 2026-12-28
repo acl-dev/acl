@@ -22,6 +22,9 @@ def api(port, token, cmd, expected=200, **data):
                    'Content-Type': 'application/json'}
         conn.request('POST', '/api', body, headers)
         response = conn.getresponse()
+        if cmd == 'metrics':
+            assert response.status == expected
+            return response.read().decode()
         result = json.loads(response.read())
         assert response.status == result['status'] == expected, (
             cmd, response.status, result.get('msg'))
@@ -239,6 +242,11 @@ def test(installed, existing=()):
                     break
                 except (OSError, http.client.HTTPException):
                     time.sleep(.1)
+            if not existing:
+                metrics = call('metrics')
+                assert 'acl_master_resource_info{' in metrics
+                assert 'master_web.cf' in metrics
+                print('Prometheus samples available on first launch')
             exercise(call, home, existing)
         finally:
             if proc.poll() is None:

@@ -1,6 +1,26 @@
 'use strict';
 // UI strings are keyed by the original Chinese text. External data stays untouched.
 const english={
+ "自定义安装请核对主进程 PID，再向该 acl_master 发送 SIGHUP。": "For a custom installation, verify the master PID and send SIGHUP to that acl_master process.",
+ "重新检测": "Check again",
+ "指标导出已开启，暂无采样数据": "Export is enabled, but there are no samples yet",
+ "请在资源监控中确认该节点已加载服务或资源组，稍后重新检测。": "Check Resource monitoring for loaded services or groups, then try again.",
+ "无法读取节点指标": "Cannot read metrics from this node",
+ "请先在节点管理中检查所选节点的连接和访问权限。": "Check connectivity and permissions for the selected node in Node management.",
+ "查看主配置": "View main configuration",
+ "指标导出已开启，但读取失败": "Export is enabled, but the metrics request failed",
+ "请检查管理地址及代理是否允许 GET /metrics，并查看 acl_master 日志。": "Check the management address, proxy access to GET /metrics and the acl_master log.",
+ "此节点尚未开启指标导出": "Metrics export is disabled on this node",
+ "节点在线，请检查指标导出设置": "Node online. Check the metrics export setting",
+ "本页直接读取 acl_master 的实时指标，无需另装 Prometheus。请由管理员在目标节点操作。": "This page reads live metrics directly from acl_master. No Prometheus installation is needed. Ask an administrator to follow these steps on the selected node.",
+ "编辑主配置文件": "Edit the main configuration file",
+ "标准安装示例": "Standard installation example",
+ "找到 resource_prometheus，去掉行首的 # 并将值改为 1。没有此项时添加一行，避免重复。": "Uncomment resource_prometheus by removing the leading # and set it to 1. Add the line only if it is missing.",
+ "保存并重载目标实例": "Save and reload the target instance",
+ "请先核对实例路径。重载会同时读取其他已保存的配置变更。": "Verify the instance path first. Reloading also reads other saved configuration changes.",
+ "返回此页，点击「重新检测」": "Return here and click “Check again”",
+ "指标复用现有管理地址，无需开放新端口。": "Metrics use the existing management address. No additional port is needed.",
+
  "参数": "Parameter",
  "资源额度待生效": "Pending quotas",
  "当前服务已有其他配置变更，请先保存或撤销，再在线应用资源额度。": "Save or discard unrelated edits before applying quotas live.",

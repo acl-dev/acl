@@ -338,6 +338,21 @@ group_apply。写组文件使用 id 和 content，修改、删除时须带上列
 - POST /api 使用 Authorization 请求头的 Bearer 令牌和 JSON 请求体。登录请求为 `{"cmd":"session"}`，查询示例为 `{"cmd":"resource_list","node":"local"}`。浏览器不能自行指定管理地址。节点及启动目录仍在访问文件中维护。
 - 写操作先追加到访问文件旁的 .audit 文件，状态 102 表示请求已登记，后续记录为结果。预写失败拒绝变更。Web 审计在文件末尾 512 KiB 内按节点取最近 200 条，请在系统侧轮转并保护日志。额度审计由 master 保存，原因包含 web/账号。请勿在原因中填写密钥。
 
+## 首次启用 Prometheus 指标
+
+本页从所选 acl_master 的管理接口读取即时指标，无需安装 Prometheus。
+从 3.5.5-11 起新安装包默认已开启。升级保留已有配置，如需手动开启，请在目标节点编辑 `/opt/soft/acl-master/conf/main.cf`，
+将 `#resource_prometheus = 0` 改为 `resource_prometheus = 1`。
+多实例环境请先通过「主配置」确认主配置目录。重载还会应用其他已保存的改动。
+
+```sh
+sudo sh /opt/soft/acl-master/sh/master.sh reload
+sudo curl --unix-socket /opt/soft/acl-master/var/public/master.sock http://localhost/metrics
+```
+
+在 Prometheus 页点击「重新检测」。若接口已开启但没有样本，请确认节点
+已加载服务或资源组。管理接口同时提供服务控制功能，不要为查看指标对外开放管理端口。
+
 ## 集成测试
 
 在启用可写 cgroup v2 的隔离 Linux 测试机中构建当前 acl_master 和 master_web 后，从本目录执行下列命令。测试创建临时实例和进程，覆盖独立与托管模式、角色和组隔离、服务生命周期、三层调额、告警恢复、审计、指标、令牌文件权限、用户授权及撤销、配置备份、冲突拒绝及回滚后实际 CPU 限额。

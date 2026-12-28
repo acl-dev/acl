@@ -131,6 +131,7 @@ static bool quota_key(const string &key)
 		|| key == "memory_min";
 }
 
+#ifdef __linux__
 static bool online_field(const string &field)
 {
 	return quota_key(field) || field == "alert_cpu_percent"
@@ -147,6 +148,7 @@ static bool online_key(const string &key)
 	return online_field(key.substr(
 		key.compare(0, 14, "master_worker_") ? 7 : 14));
 }
+#endif
 
 static bool parse_quota(string field, const char *val, Settings &out,
 	long long &percent, long long &period)

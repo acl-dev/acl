@@ -414,3 +414,11 @@ table:has(.service-help) .actions .link{padding:3px 4px}
 .quota-compare table{width:100%;min-width:420px;font-size:12px}
 .quota-compare td,.quota-compare th{padding:9px 12px}
 .quota-compare .sub{margin:0;padding:10px 12px;font-size:12px}
+.metric-guide{padding:0 22px 22px;overflow-wrap:anywhere}
+.metric-guide p{margin:6px 0;color:var(--muted)}
+.metric-guide ol{padding-left:22px;margin:22px 0}
+.metric-guide li{margin:18px 0;padding-left:6px}
+.metric-guide li::marker{color:var(--blue);font-weight:700}
+.metric-guide pre{padding:12px 14px;background:var(--paper);border:1px solid var(--line);border-radius:8px;white-space:pre-wrap;max-width:620px;user-select:all}
+.metric-guide code{color:var(--ink)}
+.metric-guide .actions{justify-content:flex-start;flex-wrap:wrap;margin-top:18px}

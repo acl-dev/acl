@@ -31,9 +31,11 @@ for service in master_ctld master_monitor; do
     chmod 600 "$conf/service/$service.cf"
 done
 install -m 755 packaging/master-init.sh "$home/sh/master-init.sh"
-# Enable groups only in the packages, not in standalone daemon builds.
-sed 's/^#resource_group_directory = /resource_group_directory = /' \
+# Only change staged package defaults. Keep the standalone daemon opt-in.
+sed -e 's/^#resource_group_directory = /resource_group_directory = /' \
+    -e 's/^#resource_prometheus = 0$/resource_prometheus = 1/' \
     "$conf/main.cf" > "$conf/main.cf.new"
 grep -qx "resource_group_directory = $prefix/conf/resource" "$conf/main.cf.new"
+grep -qx 'resource_prometheus = 1' "$conf/main.cf.new"
 chmod 600 "$conf/main.cf.new"
 mv "$conf/main.cf.new" "$conf/main.cf"

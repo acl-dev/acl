@@ -131,14 +131,7 @@ if [ "$1" = configure ]; then
     for file in main.cf main.cf.cn; do
         old=.acl-legacy-5/$file
         if [ -f "$old" ] && [ ! -L "$old" ]; then
-            if [ "$file" = main.cf ] &&
-                sed 's/^resource_group_directory = /#&/' "$defaults/$file" |
-                    cmp -s - "$old"
-            then
-                rm "$old"
-            else
-                mv -f "$old" "$file"
-            fi
+            mv -f "$old" "$file"
         fi
     done
     if [ -d .acl-legacy-5 ]; then

@@ -4,13 +4,6 @@ set -eu
 volume=${3%/}
 home=$volume/opt/soft/acl-master
 conf=$home/conf
-# Only replace the exact previous stock template, never an edited file.
-if [ -f "$conf/main.cf" ] && [ ! -L "$conf/main.cf" ] &&
-    sed 's/^resource_group_directory = /#&/' "$conf/main.cf.default" |
-        cmp -s - "$conf/main.cf"
-then
-    install -m 600 "$conf/main.cf.default" "$conf/main.cf"
-fi
 for file in main.cf main.cf.cn service/master_web.cf \
     service/master_ctld.cf service/master_monitor.cf; do
     if [ ! -e "$conf/$file" ] && [ ! -L "$conf/$file" ]; then
