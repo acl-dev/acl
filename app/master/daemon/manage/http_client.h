@@ -57,7 +57,8 @@ private:
 	bool handle(void);
 	bool resource_query(const char *cmd);
 	void do_reply(int status, const char* cmd,
-		const acl::string& buf, bool save, const char *content_type = "text/json");
+		const acl::string& buf, bool save,
+			const char *content_type = "text/json");
 
 	static int on_head(int status, void* ctx);
 	static int on_body(int status, char* data, int dlen, void* ctx);

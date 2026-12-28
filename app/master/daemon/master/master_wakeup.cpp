@@ -85,8 +85,9 @@ static void master_wakeup_timer_event(int type acl_unused,
 		 */
 		case ACL_MASTER_SERV_TYPE_FIFO:
 			if (acl_var_master_limit_privilege) {
-				acl_set_eugid(acl_var_master_owner_uid,
-					acl_var_master_owner_gid);
+				uid_t uid = acl_var_master_owner_uid;
+				gid_t gid = acl_var_master_owner_gid;
+				acl_set_eugid(uid, gid);
 			}
 			status = acl_fifo_trigger(acl_var_master_global_event,
 				serv->name, &wakeup, sizeof(wakeup), BRIEFLY);
@@ -120,7 +121,8 @@ void acl_master_wakeup_init(ACL_MASTER_SERV *serv)
 {
 	const char *myname = "acl_master_wakeup_init";
 
-	if (serv->wakeup_time == 0 || (serv->flags & ACL_MASTER_FLAG_CONDWAKE)) {
+	if (serv->wakeup_time == 0
+		|| (serv->flags & ACL_MASTER_FLAG_CONDWAKE)) {
 		return;
 	}
 

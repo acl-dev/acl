@@ -1,4 +1,4 @@
-"""Check master_web C++ sources, including the generated web assets."""
+"""Check C++ sources. By default scan master_web and its generated assets."""
 from pathlib import Path
 import re
 import sys
@@ -79,5 +79,8 @@ def check(files):
 
 
 if __name__ == '__main__':
-    sources = [p for p in Path('.').iterdir() if p.suffix in ('.cpp', '.h')]
+    sources = [Path(arg) for arg in sys.argv[1:]]
+    if not sources:
+        sources = [p for p in Path('.').iterdir()
+                   if p.suffix in ('.cpp', '.h')]
     sys.exit(check(sorted(sources)))

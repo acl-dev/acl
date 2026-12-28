@@ -28,7 +28,7 @@ int acl_fifo_trigger(ACL_EVENT *eventp_unused acl_unused, const char *service,
 	 * shall always return immediately, and shall return an error when no
 	 * process is reading from the FIFO.
 	 * 
-	 * Use safe_open() so that we don't follow symlinks, and so that we don't
+	 * Use safe_open() to avoid following symlinks. Do not
 	 * open files with multiple hard links. We're not (yet) going to bother
 	 * the caller with safe_open() specific quirks such as the why argument.
 	 */

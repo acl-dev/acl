@@ -53,15 +53,17 @@ static int master_listen_sock(ACL_MASTER_SERV *serv)
 				addr->addr, qlen, serv->inet_flags);
 			if (serv->listen_fds[i] != ACL_SOCKET_INVALID
 				&& serv->defer_accept > 0) {
-				acl_tcp_defer_accept(serv->listen_fds[i],
-					serv->defer_accept);
+				int fd = serv->listen_fds[i];
+				acl_tcp_defer_accept(fd, serv->defer_accept);
 			}
 			service_type = ACL_VSTREAM_TYPE_LISTEN_INET;
 			break;
 		case ACL_MASTER_SERV_TYPE_UNIX:
-			if (acl_var_master_limit_privilege)
-				acl_set_eugid(acl_var_master_owner_uid,
-					acl_var_master_owner_gid);
+			if (acl_var_master_limit_privilege) {
+				uid_t uid = acl_var_master_owner_uid;
+				gid_t gid = acl_var_master_owner_gid;
+				acl_set_eugid(uid, gid);
+			}
 			serv->listen_fds[i] = acl_unix_listen(
 				addr->addr, qlen, serv->inet_flags);
 			if (acl_var_master_limit_privilege)
@@ -126,10 +128,12 @@ static int master_listen_inet(ACL_MASTER_SERV *serv)
 		qlen = 128;
 	}
 
-	serv->listen_fds[0] = acl_inet_listen(serv->name, qlen, serv->inet_flags);
+	serv->listen_fds[0] = acl_inet_listen(serv->name,
+		qlen, serv->inet_flags);
 	if (serv->listen_fds[0] == ACL_SOCKET_INVALID) {
 		acl_msg_error("%s(%d)->%s: listen on addr(%s) error(%s)",
-			__FILE__, __LINE__, myname, serv->name, strerror(errno));
+			__FILE__, __LINE__, myname, serv->name,
+				strerror(errno));
 		return -1;
 	}
 
@@ -171,12 +175,15 @@ static int master_listen_unix(ACL_MASTER_SERV *serv)
 	}
 
 	if (acl_var_master_limit_privilege) {
-		acl_set_eugid(acl_var_master_owner_uid, acl_var_master_owner_gid);
+		acl_set_eugid(acl_var_master_owner_uid,
+			acl_var_master_owner_gid);
 	}
-	serv->listen_fds[0] = acl_unix_listen(serv->name, qlen, serv->inet_flags);
+	serv->listen_fds[0] = acl_unix_listen(serv->name,
+		qlen, serv->inet_flags);
 	if (serv->listen_fds[0] == ACL_SOCKET_INVALID) {
 		acl_msg_error("%s(%d), %s: listen on addr(%s) error(%s)",
-			__FILE__, __LINE__, myname, serv->name, strerror(errno));
+			__FILE__, __LINE__, myname, serv->name,
+				strerror(errno));
 		return -1;
 	}
 
@@ -266,12 +273,15 @@ static int master_listen_fifo(ACL_MASTER_SERV *serv)
 	const char *myname = "master_listen_fifo";
 
 	if (acl_var_master_limit_privilege) {
-		acl_set_eugid(acl_var_master_owner_uid, acl_var_master_owner_gid);
+		acl_set_eugid(acl_var_master_owner_uid,
+			acl_var_master_owner_gid);
 	}
-	serv->listen_fds[0] = acl_fifo_listen(serv->name, 0622, ACL_NON_BLOCKING);
+	serv->listen_fds[0] = acl_fifo_listen(serv->name,
+		0622, ACL_NON_BLOCKING);
 	if (serv->listen_fds[0] == ACL_SOCKET_INVALID) {
 		acl_msg_error("%s(%d), %s: listen on name(%s) error(%s)",
-			__FILE__, __LINE__, myname, serv->name, strerror(errno));
+			__FILE__, __LINE__, myname, serv->name,
+				strerror(errno));
 		return -1;
 	}
 
@@ -292,7 +302,8 @@ static int master_listen_none(ACL_MASTER_SERV *serv acl_unused)
 	const char *myname = "master_listen_none";
 
 	if (acl_var_master_limit_privilege) {
-		acl_set_eugid(acl_var_master_owner_uid, acl_var_master_owner_gid);
+		acl_set_eugid(acl_var_master_owner_uid,
+			acl_var_master_owner_gid);
 	}
 	if (acl_var_master_limit_privilege) {
 		acl_set_ugid(getuid(), getgid());

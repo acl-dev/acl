@@ -54,7 +54,8 @@ static void lock_pidfile(void)
 
 	buf = acl_vstring_alloc(10);
 
-	fp = acl_open_lock(acl_var_master_pid_file, O_RDWR | O_CREAT, 0644, buf);
+	fp = acl_open_lock(acl_var_master_pid_file,
+		O_RDWR | O_CREAT, 0644, buf);
 	if (fp == NULL) {
 		acl_msg_fatal("%s(%d): open lock file %s: %s", __FUNCTION__,
 			__LINE__, acl_var_master_pid_file, STR(buf));
@@ -79,13 +80,47 @@ static void usage(const char *me)
 		" -k (keep_mask)\r\n", me);
 }
 
+/* Handle pending signals between event callbacks on the master thread. */
+static void run_events(void)
+{
+	for (;;) {
+#ifdef HAS_VOLATILE_LOCKS
+		if (acl_myflock(ACL_VSTREAM_FILE(lock_fp), ACL_INTERNAL_LOCK,
+			ACL_FLOCK_OP_EXCLUSIVE) < 0) {
+
+			acl_msg_fatal("refresh exclusive lock: %m");
+		}
+#endif
+
+		acl_event_loop(acl_var_master_global_event);
+		ACL_AIO *aio = manager::get_instance().get_aio();
+		if (aio) {
+			acl_aio_check(aio);
+		}
+
+		if (acl_var_master_gotsighup) {
+			acl_msg_info("reload configuration");
+			acl_var_master_gotsighup = 0;   /* this first */
+			acl_master_refresh();           /* then this */
+		}
+		if (acl_var_master_gotsigchld) {
+			if (acl_msg_verbose) {
+				acl_msg_info("got sigchld");
+			}
+			acl_var_master_gotsigchld = 0;  /* this first */
+			acl_master_reap_child();        /* then this */
+		}
+		if (acl_var_master_stopped) {
+			break;
+		}
+	}
+}
+
 /* main - main program */
 
 int     main(int argc, char **argv)
 {
-	//ACL_WATCHDOG *watchdog;
 	int ch, fd, n, keep_mask = 0;
-	ACL_AIO *aio;
 	char *ptr;
 
 	/*
@@ -134,7 +169,8 @@ int     main(int argc, char **argv)
 	/* Don't die when a process goes away unexpectedly. */
 	signal(SIGPIPE, SIG_IGN);
 
-	if (acl_var_master_conf_dir == NULL || acl_var_master_log_file == NULL) {
+	if (acl_var_master_conf_dir == NULL
+		|| acl_var_master_log_file == NULL) {
 		usage(argv[0]);
 	}
 
@@ -248,48 +284,7 @@ int     main(int argc, char **argv)
 	acl_msg_info("daemon started -- version %s, configuration %s",
 		MASTER_VERSION, acl_var_master_conf_dir);
 
-	/*
-	 * Process events. The event handler will execute the read/write/timer
-	 * action routines. Whenever something has happened, see if we received
-	 * any signal in the mean time. Although the master process appears to do
-	 * multiple things at the same time, it really is all a single thread, so
-	 * that there are no concurrency conflicts within the master process.
-	 */
-	//watchdog = acl_watchdog_create(1000, (ACL_WATCHDOG_FN) 0, (char *) 0);
-
-	for (;;) {
-#ifdef HAS_VOLATILE_LOCKS
-		if (acl_myflock(ACL_VSTREAM_FILE(lock_fp), ACL_INTERNAL_LOCK,
-			ACL_FLOCK_OP_EXCLUSIVE) < 0) {
-
-			acl_msg_fatal("refresh exclusive lock: %m");
-		}
-#endif
-
-		//acl_watchdog_start(watchdog);  /* same as trigger servers */
-
-		acl_event_loop(acl_var_master_global_event);
-		aio = manager::get_instance().get_aio();
-		if (aio) {
-			acl_aio_check(aio);
-		}
-
-		if (acl_var_master_gotsighup) {
-			acl_msg_info("reload configuration");
-			acl_var_master_gotsighup = 0;   /* this first */
-			acl_master_refresh();           /* then this */
-		}
-		if (acl_var_master_gotsigchld) {
-			if (acl_msg_verbose) {
-				acl_msg_info("got sigchld");
-			}
-			acl_var_master_gotsigchld = 0;  /* this first */
-			acl_master_reap_child();        /* then this */
-		}
-		if (acl_var_master_stopped) {
-			break;
-		}
-	}
+	run_events();
 
 #define EQ	!strcasecmp
 

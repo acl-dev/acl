@@ -23,7 +23,8 @@ def literal(symbol, text):
 
 
 root = Path(__file__).parent / 'web'
-assets = [('index.html', 'html'), ('style.css', 'css'), ('app.js', 'js')]
+assets = [('index.html', 'html'), ('style.css', 'css'), ('app.js', 'js'),
+          ('en.js', 'en_js')]
 with Path(sys.argv[1]).open('w', encoding='utf-8') as out:
     for file, symbol in assets:
         text = (root / file).read_text(encoding='utf-8')

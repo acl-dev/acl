@@ -131,7 +131,8 @@ static void master_scan_services(void)
 	acl_master_spawn_init();
 
 	/* create IPC PIPE */
-	acl_master_vars_init(acl_var_master_buf_size, acl_var_master_rw_timeout);
+	acl_master_vars_init(acl_var_master_buf_size,
+		acl_var_master_rw_timeout);
 
 	/* set scanning path for services' configuration files */
 	acl_set_master_service_path(acl_var_master_service_dir);

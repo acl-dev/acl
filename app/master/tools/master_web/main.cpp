@@ -45,6 +45,11 @@ int main(int argc, char** argv)
 				return asset(
 				r, "text/css; charset=utf-8", css);
 			})
+		.Get("/en.js",
+			[](HttpRequest&, HttpResponse& r) {
+				return asset(r,
+				"text/javascript; charset=utf-8", en_js);
+			})
 		.Get("/app.js",
 			[](HttpRequest&, HttpResponse& r) {
 				return asset(r,

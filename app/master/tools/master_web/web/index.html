@@ -7,6 +7,7 @@
 <title>ACL Master Web</title>
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
+<script defer src="/en.js"></script>
 <script defer src="/app.js"></script>
 </head>
 <body>
@@ -43,6 +44,7 @@
 </svg>
 </section>
 <section class="signin">
+<button type="button" class="language" lang="en">English</button>
 <form id="signin">
 <div class="brand"><svg><use href="#logo"/></svg>ACL Master <b>Web</b></div>
 <h2>登录控制台</h2>
@@ -66,6 +68,7 @@
 <header><button data-action="menu" title="菜单" aria-label="菜单"></button><div class="crumb">管理控制台 <span>/</span> <b id="page"></b></div>
 <div class="tools"><span id="state"></span><label class="select" id="nodes"><select id="node" aria-label="选择节点"></select></label>
 <label class="select"><select id="interval" aria-label="自动刷新"><option value="0">手动刷新</option><option value="5" selected>每 5 秒</option><option value="15">每 15 秒</option><option value="60">每分钟</option></select></label>
+<button type="button" class="language" lang="en">English</button>
 <button data-action="refresh" title="立即刷新" aria-label="立即刷新"></button></div></header>
 <main>
 <div class="heading"><h1 id="title"></h1><span id="updated"></span></div>
@@ -75,6 +78,8 @@
 </main>
 </div>
 </div>
-<dialog id="dialog"><div id="dialog-body"></div></dialog>
+<dialog id="dialog" aria-labelledby="modal-title"><div id="dialog-body"></div></dialog>
+<dialog id="quota-help" aria-labelledby="help-title"></dialog>
+<dialog id="confirmation" aria-labelledby="confirm-title" aria-describedby="confirm-message"></dialog>
 <div id="toast" role="status" hidden></div>
 </body></html>

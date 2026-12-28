@@ -119,9 +119,10 @@ static void master_sig_event(int type acl_unused, ACL_EVENT *event acl_unused,
 
 	while (1) {
 		if (acl_vstream_read(stream, c, 1) == ACL_VSTREAM_EOF) {
-			if (acl_msg_verbose)
-				acl_msg_info(">>>%s:%d: %s<<<", __FUNCTION__,
-					__LINE__, acl_last_serror());
+			if (!acl_msg_verbose)
+				break;
+			acl_msg_info(">>>%s:%d: %s<<<", __FUNCTION__,
+				__LINE__, acl_last_serror());
 			break;
 		} else if (acl_msg_verbose) {
 			acl_msg_info(">>>%s:%d: %s, c: %d<<<", __FUNCTION__,

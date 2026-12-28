@@ -30,7 +30,7 @@ typedef struct ACL_MASTER_ADDR {
 typedef struct ACL_MASTER_SERV {
 	int      flags;			/* status, features, etc. */
 	char    *name;			/* service endpoint name */
-	char    *owner;			/* service running privilege if not null*/
+	char    *owner;			/* optional service owner */
 	char    *home;			/* service working home default */
 	long     start;			/* service start running time */
 	int      type;			/* UNIX-domain, INET, etc. */
@@ -38,7 +38,7 @@ typedef struct ACL_MASTER_SERV {
 	unsigned inet_flags;		/* listen/bind inet flags */
 	int     *listen_fds;		/* incoming requests */
 	int      listen_fd_count;	/* nr of descriptors */
-	int      defer_accept;		/* accept timeout if no data from client */
+	int      defer_accept;		/* accept timeout */
 	int      max_qlen;		/* max listening qlen */
 	int      max_proc;		/* upper bound on # processes */
 	int      prefork_proc;		/* prefork processes */
@@ -89,9 +89,9 @@ typedef struct ACL_MASTER_SERV {
 #define	ACL_MASTER_FLAG_RELOADING	(1<<3)	/* the service is reloading */
 #define ACL_MASTER_FLAG_STOPPING	(1<<4)	/* the service is stopping */
 #define ACL_MASTER_FLAG_KILLED          (1<<5)  /* the service is killed */
-#define ACL_MASTER_FLAG_STOP_KILL	(1<<6)  /* the service can be killed on stopping */
-#define ACL_MASTER_FLAG_STOP_WAIT	(1<<7)  /* master waiting service exited */
-#define	ACL_MASTER_FLAG_REUSE_LISTEN	(1<<8)	/* if master can listen when using SO_REUSEPORT for TCP */
+#define ACL_MASTER_FLAG_STOP_KILL	(1<<6)  /* kill on stop */
+#define ACL_MASTER_FLAG_STOP_WAIT	(1<<7)  /* wait for exit */
+#define ACL_MASTER_FLAG_REUSE_LISTEN	(1<<8)	/* master reuseport */
 
 #define ACL_MASTER_THROTTLED(f)		((f)->flags & ACL_MASTER_FLAG_THROTTLE)
 #define ACL_MASTER_STOPPING(f)		((f)->flags & ACL_MASTER_FLAG_STOPPING)

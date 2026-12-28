@@ -394,6 +394,8 @@ int configs(const Access& a, const Call& c, json_node& input, acl::json& out,
 			row.add_text("id", p.first.c_str());
 			row.add_text("path", p.second.c_str());
 			row.add_number("publish", policy.mode(p.first));
+			if (policy.review.count(p.first))
+				row.add_number("approval", 1);
 			arr.add_child(row);
 		}
 		out.get_root().add_child("data", arr);

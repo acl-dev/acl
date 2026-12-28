@@ -26,7 +26,8 @@ void master_resource_shutdown();
 bool master_resource_load(ACL_MASTER_SERV *, ACL_XINETD_CFG_PARSER *);
 bool master_resource_prepare(ACL_MASTER_SERV *);
 bool master_worker_prepare(const ACL_MASTER_RESOURCE *, std::string &);
-void master_worker_started(const ACL_MASTER_RESOURCE *, const std::string &, int);
+void master_worker_started(
+	const ACL_MASTER_RESOURCE *, const std::string &, int);
 void master_worker_exit(int);
 bool master_resource_join(const ACL_MASTER_RESOURCE *, const std::string &);
 ACL_MASTER_RESOURCE *master_resource_retain(ACL_MASTER_RESOURCE *);

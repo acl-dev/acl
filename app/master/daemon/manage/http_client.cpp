@@ -179,11 +179,13 @@ bool http_client::handle(void)
 {
 	const char* cmd = http_hdr_req_param(hdr_req_, "cmd");
 	const char *path = http_hdr_req_url_path(hdr_req_);
-	if (acl_var_master_prometheus && path && !strcmp(path, "/metrics") && !cmd
+	if (acl_var_master_prometheus && path && !strcmp(path, "/metrics")
+		&& !cmd
 		&& !strcmp(http_hdr_req_method(hdr_req_), "GET")) {
 		acl::string body;
 		master_prometheus(body);
-		do_reply(200, "metrics", body, false, "text/plain; version=0.0.4; charset=utf-8");
+		do_reply(200, "metrics", body, false,
+			"text/plain; version=0.0.4; charset=utf-8");
 		on_finish();
 		return true;
 	}
