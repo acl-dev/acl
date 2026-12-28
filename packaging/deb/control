@@ -90,19 +90,51 @@ function create_maintainer_scripts() {
 
     case "${pkg_name}" in
         acl-master)
-            echo /opt/soft/acl-master/conf/service/master_web.cf \
-                > "${control_dir}/conffiles"
+            cat > "${control_dir}/conffiles" <<'EOF'
+/opt/soft/acl-master/conf/main.cf
+/opt/soft/acl-master/conf/main.cf.cn
+/opt/soft/acl-master/conf/service/master_web.cf
+EOF
+            # Before release 6 these were ordinary payload files. dpkg
+            # cannot distinguish local edits on conversion to conffiles.
+            cat > "${control_dir}/preinst" <<'EOF'
+#!/bin/sh
+set -e
+if [ "$1" = upgrade ] && dpkg --compare-versions "$2" lt 3.5.5-6; then
+    cd /opt/soft/acl-master/conf
+    mkdir -m 700 .acl-legacy-5
+    for file in main.cf main.cf.cn; do
+        if [ -f "$file" ] && [ ! -L "$file" ]; then
+            mv "$file" ".acl-legacy-5/$file"
+        fi
+    done
+fi
+EOF
+
             cat > "${control_dir}/postinst" <<'EOF'
 #!/bin/sh
 set -e
 
-home=/opt/soft/acl-master
-access=$home/conf/master_web.access
-if [ "$1" = configure ] && [ ! -e "$access" ]; then
-    "$home/sbin/master_web" init "$access"
+if [ "$1" = configure ]; then
+    cd /opt/soft/acl-master/conf
+    for file in main.cf main.cf.cn; do
+        old=.acl-legacy-5/$file
+        if [ -f "$old" ] && [ ! -L "$old" ]; then
+            if [ "$file" = main.cf ] &&
+                sed 's/^resource_group_directory = /#&/' "$file" | cmp -s - "$old"
+            then
+                rm "$old"
+            else
+                mv -f "$old" "$file"
+            fi
+        fi
+    done
+    if [ -d .acl-legacy-5 ]; then
+        rmdir .acl-legacy-5
+    fi
+    /bin/sh /opt/soft/acl-master/sh/master-init.sh
 fi
-
-if [ "$1" = "configure" ] && command -v systemctl >/dev/null 2>&1; then
+if [ "$1" = configure ] && command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || true
     systemctl enable acl-master.service >/dev/null 2>&1 || true
 fi
@@ -126,6 +158,15 @@ EOF
 #!/bin/sh
 set -e
 
+if [ "$1" = abort-upgrade ] && [ -d /opt/soft/acl-master/conf/.acl-legacy-5 ]; then
+    cd /opt/soft/acl-master/conf
+    for file in main.cf main.cf.cn; do
+        if [ -f ".acl-legacy-5/$file" ]; then
+            mv -f ".acl-legacy-5/$file" "$file"
+        fi
+    done
+    rmdir .acl-legacy-5
+fi
 if [ "$1" = "remove" ] || [ "$1" = "purge" ] || [ "$1" = "abort-install" ] || [ "$1" = "abort-upgrade" ] || [ "$1" = "disappear" ]; then
     if command -v systemctl >/dev/null 2>&1; then
         systemctl daemon-reload || true
@@ -134,7 +175,7 @@ fi
 
 exit 0
 EOF
-            chmod 0755 "${control_dir}/postinst" "${control_dir}/prerm" "${control_dir}/postrm"
+            chmod 0755 "${control_dir}/"{preinst,postinst,prerm,postrm}
             ;;
     esac
 }
@@ -154,9 +195,8 @@ function build_acl_master() {
     cd "${TOP_DIR}"
     make -j 4
     make install_master DESTDIR="${root_dir}"
-    cd app/master/tools/master_web
-    make -j 4
-    MASTER_PATH= sh setup.sh "${root_dir}" /opt/soft/acl-master
+    make -j 4 -C app/master/tools/master_web
+    sh packaging/stage-master.sh "${root_dir}"
 }
 
 function pack() {

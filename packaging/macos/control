@@ -149,11 +149,12 @@ function build_acl_master() {
             chmod 644 "${dst}" || true
         done
     fi
-    cd app/master/tools/master_web
-    make -j 4
-    MASTER_PATH= sh setup.sh "${root_dir}" "${real_install_path}"
-    # Installer replaces payload files on upgrade. Install defaults only once.
-    mv "${service_path}/master_web.cf" "${conf_path}/master_web.cf.default"
+    make -j 4 -C app/master/tools/master_web
+    sh packaging/stage-master.sh "${root_dir}"
+    # Installer replaces payload files on upgrade. Ship only templates.
+    for file in main.cf main.cf.cn service/master_web.cf; do
+        mv "${conf_path}/$file" "${conf_path}/${file##*/}.default"
+    done
 }
 
 function pack() {

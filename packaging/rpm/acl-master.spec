@@ -1,4 +1,4 @@
-%define release_id 5
+%define release_id 6
 
 Summary: acl master framework
 Name:           acl-master
@@ -30,19 +30,14 @@ make -j 4 -C app/master/tools/master_web
 %install
 mkdir -p $RPM_BUILD_ROOT/opt/soft/services/
 make install_master  DESTDIR=$RPM_BUILD_ROOT
-(cd app/master/tools/master_web && \
-    MASTER_PATH= sh setup.sh "$RPM_BUILD_ROOT" /opt/soft/acl-master)
+sh packaging/stage-master.sh "$RPM_BUILD_ROOT"
 
 %clean
 rm -rf %{buildroot}
 
 %post
-home=/opt/soft/acl-master
-access=$home/conf/master_web.access
-if [ ! -e "$access" ]; then
-    "$home/sbin/master_web" init "$access" || exit 1
-fi
-if [ "$1" == "1" ]; then
+/bin/sh /opt/soft/acl-master/sh/master-init.sh || exit 1
+if [ "$1" = "1" ]; then
     echo "starting acl_master ..."
     %if %HAS_SYSTEMD == 1
         systemctl enable acl-master.service
@@ -55,7 +50,7 @@ if [ "$1" == "1" ]; then
 fi
 
 %preun
-if [ "$1" == "0" ]; then
+if [ "$1" = "0" ]; then
     %if %HAS_SYSTEMD == 1
         systemctl stop acl-master.service
         systemctl disable acl-master.service
@@ -80,8 +75,8 @@ fi
 %files
 %defattr(-,root,root)
 /opt/soft/acl-master/bin/master_ctl
-/opt/soft/acl-master/conf/main.cf
-/opt/soft/acl-master/conf/main.cf.cn
+%config(noreplace) /opt/soft/acl-master/conf/main.cf
+%config(noreplace) /opt/soft/acl-master/conf/main.cf.cn
 %dir /opt/soft/acl-master/conf/service
 %config(noreplace) /opt/soft/acl-master/conf/service/master_web.cf
 /opt/soft/acl-master/libexec/acl_master
@@ -96,6 +91,9 @@ fi
 %endif
 
 %changelog
+* Mon Dec 28 2026 shuxin.zheng@qq.com 3.5.5-6
+- Initialize local resource groups and configuration editing on installation.
+
 * Mon Dec 28 2026 shuxin.zheng@qq.com 3.5.5-5
 - Package master_web and initialize credentials on the target host.
 

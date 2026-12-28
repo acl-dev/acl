@@ -1,12 +1,19 @@
 #!/bin/sh
 set -eu
 
-home=${3%/}/opt/soft/acl-master
-config=$home/conf/service/master_web.cf
-access=$home/conf/master_web.access
-if [ ! -e "$access" ]; then
-    "$home/sbin/master_web" init "$access"
+volume=${3%/}
+home=$volume/opt/soft/acl-master
+conf=$home/conf
+# Only replace the exact previous stock template, never an edited file.
+if [ -f "$conf/main.cf" ] && [ ! -L "$conf/main.cf" ] &&
+    sed 's/^resource_group_directory = /#&/' "$conf/main.cf.default" |
+        cmp -s - "$conf/main.cf"
+then
+    install -m 600 "$conf/main.cf.default" "$conf/main.cf"
 fi
-if [ ! -e "$config" ]; then
-    install -m 600 "$home/conf/master_web.cf.default" "$config"
-fi
+for file in main.cf main.cf.cn service/master_web.cf; do
+    if [ ! -e "$conf/$file" ] && [ ! -L "$conf/$file" ]; then
+        install -m 600 "$conf/${file##*/}.default" "$conf/$file"
+    fi
+done
+/bin/sh "$home/sh/master-init.sh" "$volume"
