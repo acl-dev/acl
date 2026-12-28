@@ -189,6 +189,16 @@ static void print_servers(const std::vector<serv_info_t>& servers, bool verbose)
 	}
 }
 
+static bool topology_cmd(const char *cmd)
+{
+	return !strcmp(cmd, "resource_group_move") || !strcmp(cmd, "resource_service_batch")
+		|| !strcmp(cmd, "resource_group_create") ||
+		!strcmp(cmd, "resource_group_update") ||
+		!strcmp(cmd, "resource_group_delete") ||
+		!strcmp(cmd, "resource_service_move") ||
+		!strcmp(cmd, "resource_migrate_check");
+}
+
 static bool do_resource_change(const std::vector<acl::string>& args, const char* addr, const char*)
 {
 	if (args.size() < 2) return false;
@@ -658,6 +668,13 @@ static bool do_help(const std::vector<acl::string>&, const char*, const char*)
 	println("resource_list", "list resource groups, services and isolated workers");
 	println("resource_overrides", "show quota overrides [TARGET]");
 	println("resource_audit", "show quota changes [TARGET]");
+	println("resource_group_move", "GROUP parent=NAME|- [check=1]");
+	println("resource_service_batch", "GROUP|- /service1.cf /service2.cf ... [check=1]");
+	println("resource_group_create", "GROUP [parent=NAME] [cpu_percent=N memory_max=SIZE ...]");
+	println("resource_group_update", "GROUP key=value ...");
+	println("resource_group_delete", "GROUP");
+	println("resource_migrate_check", "/service.cf group=NAME|-");
+	println("resource_service_move", "/service.cf group=NAME|-");
 	println("resource_set", "TARGET key=value ... [mode=permanent|temporary|timed] [ttl=seconds] [reason=text]");
 	println("resource_reset", "TARGET [mode=temporary|permanent|timed|all] [reason=text]");
 	println("resource_stat", "show metrics for a group, absolute service path or pid:NUMBER");
@@ -722,6 +739,13 @@ static struct {
 	{ "resource_list", '\0', false, do_resource_list },
 	{ "resource_overrides", '\0', false, do_resource_events },
 	{ "resource_audit", '\0', false, do_resource_events },
+	{ "resource_group_move", '\0', false, do_resource_change },
+	{ "resource_service_batch", '\0', false, do_resource_change },
+	{ "resource_group_create", '\0', false, do_resource_change },
+	{ "resource_group_update", '\0', false, do_resource_change },
+	{ "resource_group_delete", '\0', false, do_resource_change },
+	{ "resource_service_move", '\0', false, do_resource_change },
+	{ "resource_migrate_check", '\0', false, do_resource_change },
 	{ "resource_set", '\0', false, do_resource_change },
 	{ "resource_reset", '\0', false, do_resource_change },
 	{ "resource_stat", '\0', false, do_resource_stat },
@@ -809,6 +833,12 @@ static void usage(const char* procname)
 		" -f service_path\r\n"
 		" -a resource_list | -a resource_stat [-g group | -f service_path | pid:NUMBER]\r\n"
 		" -a resource_alerts | -a resource_history [-g group | -f service_path | pid:NUMBER]\r\n"
+		" resource_group_move GROUP parent=NAME|- [check=1]\r\n"
+		" resource_service_batch GROUP|- /service1.cf /service2.cf ... [check=1]\r\n"
+		" resource_audit tx:TRANSACTION\r\n"
+		" resource_group_create GROUP [parent=NAME] [cpu_percent=N memory_max=SIZE ...]\r\n"
+		" resource_group_update GROUP key=value ... | resource_group_delete GROUP\r\n"
+		" resource_migrate_check /service.cf group=NAME|- | resource_service_move /service.cf group=NAME|-\r\n"
 		" resource_set TARGET key=value ... [mode=temporary|permanent|timed] [ttl=seconds] [reason=text]\r\n"
 		" resource_reset TARGET [mode=all|temporary|permanent|timed] [reason=text]\r\n"
 		" resource_overrides [TARGET] | resource_audit [TARGET] (group, absolute path or pid:NUMBER)\r\n"
@@ -884,13 +914,13 @@ int main(int argc, char* argv[])
 		}
 	}
 
-	if (action.empty() && optind < argc && (!strcmp(argv[optind], "resource_list")
+	if (action.empty() && optind < argc && (topology_cmd(argv[optind]) || !strcmp(argv[optind], "resource_list")
 		|| !strcmp(argv[optind], "resource_alerts") || !strcmp(argv[optind], "resource_history")
 		|| !strcmp(argv[optind], "resource_overrides") || !strcmp(argv[optind], "resource_audit")
 		|| !strcmp(argv[optind], "resource_set") || !strcmp(argv[optind], "resource_reset")
 		|| !strcmp(argv[optind], "resource_stat"))) action = argv[optind++];
 	action.lower();
-	if (action == "resource_set" || action == "resource_reset"
+	if (topology_cmd(action.c_str()) || action == "resource_set" || action == "resource_reset"
 		|| action == "resource_overrides" || action == "resource_audit"
 		|| action == "resource_list" || action == "resource_stat"
 		|| action == "resource_alerts" || action == "resource_history") {
@@ -902,7 +932,7 @@ int main(int argc, char* argv[])
 		const char *selector = group.empty() ? filepath.c_str() : group.c_str();
 		if (!*selector && optind < argc) selector = argv[optind++];
 		std::vector<std::string> limits;
-		if (action == "resource_set" || action == "resource_reset")
+		if (topology_cmd(action.c_str()) || action == "resource_set" || action == "resource_reset")
 			while (optind < argc) limits.push_back(argv[optind++]);
 		if (optind != argc || (action == "resource_list" && *selector)) {
 			usage(argv[0]);

@@ -3,6 +3,10 @@
 
 #include "master.h"
 #include <string>
+#include <map>
+int master_topology(const std::string &, std::map<std::string, std::string> &,
+	const std::string &, const char *&, std::string &);
+void master_migration_recover();
 
 enum { MASTER_GROUP_DEPTH = 16 };
 void master_resource_recover();

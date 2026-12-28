@@ -219,6 +219,9 @@ int     main(int argc, char **argv)
 	/* For the unique master service be started, first to lock file */
 	lock_service();
 	master_resource_recover();
+#ifdef __linux__
+	master_migration_recover();
+#endif
 
 	/* just for prefork service -- zsx, 2012.3.24 */
 	acl_master_flow_init();

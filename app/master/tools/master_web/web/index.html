@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>ACL Master Web</title>
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+</head>
+<body>
+<svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<defs>
+<symbol id="logo" viewBox="0 0 36 36">
+<rect width="36" height="36" rx="10" fill="#315fea"/>
+<path d="M6 13 18 6l12 7-12 7z" fill="white"/><path d="m7 18 11 6 11-6m-22 5 11 6 11-6" fill="none" stroke="white" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+</symbol>
+</defs>
+</svg>
+<div id="login">
+<section class="intro">
+<div class="brand"><svg><use href="#logo"/></svg>ACL Master <b>Web</b></div>
+<div class="pitch"><small>ACL MASTER &nbsp; / &nbsp; OPERATIONS</small>
+<h1>服务管理控制台</h1><p>集中管理服务进程、资源额度与告警事件。</p></div>
+<svg class="art" viewBox="0 0 560 355" aria-hidden="true">
+<defs>
+<linearGradient id="surface" x2="0.8" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#dfebff"/></linearGradient>
+<linearGradient id="side"><stop stop-color="#2856d9"/><stop offset="1" stop-color="#638cff"/></linearGradient>
+<g id="server" stroke-linejoin="round" stroke-width="1.6">
+<path d="M-102 0v34L0 88V54Z" fill="#bad0ff" stroke="#89abf9"/><path d="M102 0v34L0 88V54Z" fill="url(#side)" stroke="#416bd5"/><path d="M-102 0 0-54 102 0 0 54Z" fill="url(#surface)" stroke="#91b1fa"/>
+<path d="M-80 22l40 21m-40-14 40 21" stroke="#6d92f1" stroke-width="3" stroke-linecap="round"/>
+<path d="m16 62 29-15" stroke="#dce9ff" stroke-width="4" stroke-linecap="round"/>
+<circle cx="83" cy="28" r="4" fill="#84f4cd" stroke="#c1ffe9"/>
+</g>
+<g id="sat"><use href="#server" transform="scale(.43)"/><path d="m-10 0 10-5 10 5-10 5z" fill="#3469ed"/></g>
+</defs>
+<g fill="none" stroke="#98b7ef" stroke-width="1.5" stroke-dasharray="5 6"><path d="m280 8 264 142-264 138L16 150Z"/><path d="m280 56 264 142-264 138L16 198Z"/></g>
+<g stroke="#608df1" fill="none" stroke-width="2"><path d="m70 131 0 66 119 63 91-50 89 50 119-63v-66"/><path d="m134 279 96-51m210 55-105-59"/></g>
+<g fill="#477bea"><circle cx="189" cy="260" r="5"/><circle cx="369" cy="260" r="5"/><circle cx="70" cy="197" r="5"/><circle cx="488" cy="197" r="5"/></g>
+<use href="#sat" x="70" y="112"/><use href="#sat" x="488" y="112"/><use href="#sat" x="127" y="275"/><use href="#sat" x="434" y="275"/>
+<g transform="translate(280 76)"><use href="#server" y="96"/><use href="#server" y="48"/><use href="#server"/><path d="m-34 0 34-18 34 18L0 18Z" fill="#436fef"/><path d="M-13 1 0-6 13 1 0 8Z" fill="white"/></g>
+</svg>
+</section>
+<section class="signin">
+<form id="signin">
+<div class="brand"><svg><use href="#logo"/></svg>ACL Master <b>Web</b></div>
+<h2>登录控制台</h2>
+<p>使用管理员分配的访问令牌登录</p>
+<label for="token">访问令牌</label>
+<div class="secret"><input id="token" type="password" autocomplete="current-password" placeholder="输入 64 位访问令牌" maxlength="64" required><button type="button" data-action="reveal" aria-label="显示令牌" title="显示令牌"></button></div>
+<div id="login-error" role="alert"></div>
+<button class="primary" type="submit">登 录 <span>→</span></button>
+<details><summary>如何获取访问令牌？</summary><p>请联系管理员获取令牌。首次部署时使用 <code>master_web init</code> 创建访问文件，令牌位于 user 记录中。</p></details>
+</form>
+</section>
+</div>
+<div id="shell" hidden>
+<aside>
+<div class="brand"><svg><use href="#logo"/></svg>ACL Master <b>Web</b></div>
+<nav id="nav"></nav>
+<div class="account"><strong id="avatar"></strong><div><b id="username"></b><small id="roles"></small></div><button data-action="logout" title="退出登录" aria-label="退出登录"></button></div>
+</aside>
+<div id="shade" data-action="menu"></div>
+<div class="workspace">
+<header><button data-action="menu" title="菜单" aria-label="菜单"></button><div class="crumb">管理控制台 <span>/</span> <b id="page"></b></div>
+<div class="tools"><span id="state"></span><label class="select" id="nodes"><select id="node" aria-label="选择节点"></select></label>
+<label class="select"><select id="interval" aria-label="自动刷新"><option value="0">手动刷新</option><option value="5" selected>每 5 秒</option><option value="15">每 15 秒</option><option value="60">每分钟</option></select></label>
+<button data-action="refresh" title="立即刷新" aria-label="立即刷新"></button></div></header>
+<main>
+<div class="heading"><h1 id="title"></h1><span id="updated"></span></div>
+<div id="warning" role="alert" hidden></div>
+<div id="filters"></div>
+<div id="view"></div>
+</main>
+</div>
+</div>
+<dialog id="dialog"><div id="dialog-body"></div></dialog>
+<div id="toast" role="status" hidden></div>
+</body></html>

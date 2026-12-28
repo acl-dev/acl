@@ -579,7 +579,7 @@ static void cleanup(const ACL_MASTER_RESOURCE &r)
 }
 
 static bool prepare(ACL_MASTER_RESOURCE &r, const char *conf,
-	const string &name, const Settings &limits)
+	const string &name, const Settings &limits, bool moving = false)
 {
 	string instance = master_resource_instance();
 	if (instance.empty()) {
@@ -590,7 +590,7 @@ static bool prepare(ACL_MASTER_RESOURCE &r, const char *conf,
 	if (!make_dir(instance)) return false;
 	r.instance = instance;
 	Settings service = limits;
-	if (!master_policy_start(conf, service)) return false;
+	if (!(moving ? master_policy_compose(conf, service) : master_policy_start(conf, service))) return false;
 	Settings required = service;
 	std::vector<Settings> policies;
 	Settings child = r.worker_limits;
@@ -606,7 +606,8 @@ static bool prepare(ACL_MASTER_RESOURCE &r, const char *conf,
 	for (size_t i = 0; i < r.names.size(); ++i) {
 		const ResourceGroup &g = groups.find(r.names[i])->second;
 		Settings policy = g.limits;
-		if (!master_policy_start(r.names[i], policy)) return false;
+		if (!(moving ? master_policy_compose(r.names[i], policy)
+			: master_policy_start(r.names[i], policy))) return false;
 		policies.push_back(policy);
 		required.insert(policy.begin(), policy.end());
 		if (g.alerts.oom) required["memory.events"] = "";
@@ -666,10 +667,12 @@ static bool prepare(ACL_MASTER_RESOURCE &r, const char *conf,
 		ResourceLimits *live = master_live_limits(r.dirs[i]);
 		bool fresh = !live || live->generation != config_generation;
 		master_monitor_attach(r.dirs[i], g.alerts, g.limits, config_generation);
-		if (fresh) master_policy_bound(r.names[i], r.dirs[i], policies[i]);
+		if (fresh && moving) master_live_limits(r.dirs[i])->effective = policies[i];
+		else if (fresh) master_policy_bound(r.names[i], r.dirs[i], policies[i]);
 	}
 	master_monitor_attach(r.leaf, r.alerts, limits, config_generation);
-	master_policy_bound(conf, r.leaf, service);
+	if (moving) master_live_limits(r.leaf)->effective = service;
+	else master_policy_bound(conf, r.leaf, service);
 	acl_msg_info("resource: %s -> %s", conf, r.leaf.c_str());
 	return true;
 }
@@ -1048,3 +1051,48 @@ void master_resource_targets(std::vector<ResourceTarget> &targets)
 		targets.push_back(w->second);
 #endif
 }
+
+#ifdef __linux__
+#include <sstream>
+#include <fstream>
+#include <memory>
+namespace online {
+#include "master_group.inc"
+#include "master_migrate.inc"
+#include "master_batch.inc"
+}
+#endif
+
+#ifdef __linux__
+void master_migration_recover()
+{
+	if (!online::recover()) acl_msg_fatal("unresolved resource migration; check .resource-move");
+}
+
+int master_topology(const string &cmd, Settings &args, const string &source,
+	const char *&msg, string &tx)
+{
+	if (online::blocked()) {
+		msg = "unresolved migration; inspect journal and restart";
+		return 503;
+	}
+	if (cmd == "resource_group_move" || cmd == "resource_service_batch")
+		return online::batch(cmd, args, source, msg, tx);
+	bool check = cmd == "resource_migrate_check";
+	bool move = check || cmd == "resource_service_move";
+	string group = args["group"];
+	if (!master_resource_valid_group(group) || (move && !args.count("path"))) return 400;
+	string target = move ? args["path"] : group;
+	if (target.empty() || target.size() > PATH_MAX) return 400;
+	if (!check && !master_topology_audit(cmd, target, source, group, 102, "pending")) {
+		msg = "audit unavailable";
+		return 503;
+	}
+	int status = move ? online::migrate(args, group == "-" ? "" : group, check, msg)
+		: online::change_group(cmd, group, args, msg);
+	if (status == 200) msg = check ? "preflight passed" : "applied and saved";
+	if (!check && !master_topology_audit(cmd, target, source, group, status, msg))
+		acl_msg_error("resource: failed to persist final audit for %s", target.c_str());
+	return status;
+}
+#endif

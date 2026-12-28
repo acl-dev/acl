@@ -43,6 +43,11 @@ struct ResourceChange {
 };
 bool master_merge_limits(ResourceSettings &, const ResourceSettings &);
 int master_apply_limits(const ResourceTarget &, ResourceSettings &, const char *&);
+bool master_policy_compose(const std::string &, ResourceSettings &);
+void master_policy_move(const std::string &, const std::string &);
+bool master_topology_audit(const std::string &, const std::string &, const std::string &,
+	const std::string &, int, const std::string &, const std::string &tx = "",
+	const std::string &before = "", const std::string &after = "");
 void master_policy_init();
 bool master_policy_saved(const std::string &);
 bool master_policy_start(const std::string &, ResourceSettings &);

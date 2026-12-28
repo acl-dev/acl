@@ -42,6 +42,9 @@ bool http_client::resource_query(const char *cmd)
 	acl::json response;
 	acl::json_node &root = response.get_root();
 	acl::json_node &rows = response.create_array();
+	#ifdef __linux__
+	if (!strcmp(cmd, "resource_list")) root.add_number("online_groups", 1).add_number("batch_moves", 1);
+#endif
 	int status = 400;
 	const char *msg = "expected cmd and data object";
 	acl::json_node *command = NULL, *data = NULL;
@@ -137,6 +140,13 @@ static int change_one(acl::json_node &data, const char *cmd, ResourceChange &c, 
 	bool audit = !strcmp(cmd, "resource_audit");
 	bool query = audit || !strcmp(cmd, "resource_overrides");
 	bool reason = false;
+	if (audit && data["transaction"] && data["transaction"]->is_string()) {
+		const char *tx = data["transaction"]->get_text();
+		if (!tx || !*tx || strlen(tx) > 96 || !data.first_child() || data.next_child()) return 400;
+		master_policy_query(true, std::string("tx:") + tx, response, rows);
+		msg = "ok";
+		return 200;
+	}
 	if (query && data.to_string() == "{}") {
 		master_policy_query(audit, "", response, rows);
 		msg = "ok";
@@ -258,6 +268,68 @@ bool http_client::resource_change(const char *cmd, bool reset)
 	root.add_number("status", status).add_text("msg", msg)
 		.add_number("timestamp", time(NULL)).add_child("data", rows);
 	do_reply(status, cmd, root.to_string(), reset || !strcmp(cmd, "resource_set"));
+	on_finish();
+	return true;
+}
+
+#ifdef __linux__
+static bool batch_paths(acl::json_node &value, ResourceSettings &args)
+{
+	acl::json_node *paths = value.get_obj();
+	if (!paths || !paths->is_array()) return false;
+	unsigned n = 0;
+	for (acl::json_node *item = paths->first_child(); item; item = paths->next_child()) {
+		if (!item->is_string() || !item->get_text() || n >= 32) return false;
+		char key[32];
+		snprintf(key, sizeof(key), "path%u", n++);
+		if (!args.emplace(key, item->get_text()).second) return false;
+	}
+	return n > 0;
+}
+#endif
+
+bool http_client::handle_topology()
+{
+	const char *cmd = http_hdr_req_param(hdr_req_, "cmd");
+	const char *msg = "requires a local privileged Unix socket";
+	int status = 403;
+	std::string tx;
+#ifdef __linux__
+	struct ucred peer;
+	socklen_t size = sizeof(peer);
+	int fd = ACL_VSTREAM_SOCK(acl_aio_vstream(conn_));
+	if (!getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &size)
+		&& peer.pid > 0 && (!peer.uid || peer.uid == geteuid())
+		&& !strcmp(http_hdr_req_method(hdr_req_), "POST") && json_.finish()) {
+		acl::json_node *op = json_.get_root()["cmd"], *v = json_.get_root()["data"];
+		acl::json_node *data = v ? v->get_obj() : NULL;
+		status = 400;
+		msg = "invalid topology request";
+		if (op && op->is_string() && op->get_text() && !strcmp(cmd, op->get_text())
+			&& data && data->is_object()) {
+			ResourceSettings args;
+			v = data->first_child();
+			for (; v; v = data->next_child()) {
+				if (v->tag_name() && !strcmp(v->tag_name(), "paths") &&
+					!strcmp(cmd, "resource_service_batch")) {
+					if (!batch_paths(*v, args)) break;
+					continue;
+				}
+				if (!v->tag_name() || (!v->is_string() && !v->is_number())
+					|| !v->get_text() || !*v->get_text() || args.size() >= 72
+					|| !args.emplace(v->tag_name(), v->get_text()).second) break;
+			}
+			char source[80];
+			snprintf(source, sizeof(source), "uid=%u pid=%d", peer.uid, peer.pid);
+			if (!v) status = master_topology(cmd, args, source, msg, tx);
+		}
+	}
+#endif
+	acl::json response;
+	if (!tx.empty()) response.get_root().add_text("transaction", tx.c_str());
+	response.get_root().add_number("status", status).add_text("msg", msg)
+		.add_number("timestamp", time(NULL)).add_child("data", response.create_array());
+	do_reply(status, cmd, response.get_root().to_string(), true);
 	on_finish();
 	return true;
 }

@@ -150,6 +150,7 @@ all: RM $(OBJ)
 	@echo "All ok! Output:$(PROG)"
 	@echo ""
 # All modules sharing the service and process layouts must be rebuilt together.
+$(OBJ_PATH)/master_resource.o: master/master_group.inc master/master_migrate.inc master/master_batch.inc
 $(OBJ): master/master.h master/master_params.h master/master_resource.h master/master_stats.h
 
 RM:

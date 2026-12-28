@@ -39,6 +39,7 @@ public:
 	bool handle_resource_stat();
 	bool handle_resource_overrides();
 	bool handle_resource_audit();
+	bool handle_topology();
 	bool handle_resource_set();
 	bool handle_resource_reset();
 	bool resource_change(const char *, bool);

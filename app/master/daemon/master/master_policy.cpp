@@ -51,8 +51,9 @@ struct Policy {
 struct Audit {
 	long long timestamp, expires;
 	int status;
-	string target, action, mode, source, reason, request, before, after, message, conf;
+	string target, action, mode, source, reason, request, before, after, message, conf, transaction;
 	void write(json_node &row) const {
+		if (!transaction.empty()) row.add_text("transaction", transaction.c_str());
 		row.add_number("timestamp", timestamp).add_number("status", status)
 			.add_text("target", target.c_str()).add_text("action", action.c_str())
 			.add_text("mode", mode.c_str()).add_text("source", source.c_str())
@@ -215,6 +216,7 @@ bool restore(FILE *fp)
 			a.target = key;
 			a.expires = expires;
 			a.action = field(r, "action");
+			a.transaction = field(r, "transaction");
 			a.mode = field(r, "mode");
 			a.source = field(r, "source");
 			a.reason = field(r, "reason");
@@ -494,7 +496,7 @@ void master_policy_query(bool audit, const string &key, acl::json &json, json_no
 	if (audit) {
 		for (size_t n = history.size(); n > 0; --n) {
 			const Audit &a = history[n - 1];
-			if (!key.empty() && a.target != key) continue;
+			if (!key.empty() && a.target != key && "tx:" + a.transaction != key) continue;
 			json_node &row = json.create_node();
 			a.write(row);
 			rows.add_child(row);
@@ -514,3 +516,38 @@ void master_policy_query(bool audit, const string &key, acl::json &json, json_no
 	(void) rows;
 #endif
 }
+
+#ifdef __linux__
+// Moving a binding must preserve temporary overrides and lease deadlines.
+bool master_policy_compose(const string &key, Limits &limits)
+{
+	return healthy && (!policies.count(key) || policies.at(key).compose(limits));
+}
+
+void master_policy_move(const string &key, const string &path)
+{
+	bindings[key] = path;
+}
+
+bool master_topology_audit(const string &cmd, const string &target,
+	const string &source, const string &request, int status, const string &msg, const string &tx,
+	const string &before, const string &after)
+{
+	Audit a;
+	a.timestamp = time(NULL);
+	a.expires = 0;
+	a.transaction = tx;
+	a.before = before;
+	a.after = after;
+	a.action = cmd;
+	a.target = target;
+	a.mode = "permanent";
+	a.source = source;
+	a.request = request;
+	a.status = status;
+	a.message = msg;
+	history.push_back(a);
+	if (history.size() > max_history) history.pop_front();
+	return save();
+}
+#endif

@@ -219,3 +219,49 @@ resource_set 必须提供非空 limits 对象，键为配置表中的额度后�
 | `/?cmd=resource_audit` | `{"cmd":"resource_audit","data":{"pid":1234}}` |
 
 两项查询允许空对象或单个 group、path、pid 精确筛选。没有记录时返回 200 和空数组。resource_overrides 返回 target、permanent、temporary、timed、expires_at、pending_restore。resource_audit 返回 timestamp、target、conf、action、mode、source、reason、request、before、after、expires_at、status、msg。时间为 Unix 秒。策略优先级、重试和存储见[额度持久化说明](resource_limits.md#额度持久化到期恢复与审计)。
+
+### 12. 在线资源组与服务迁移
+
+Linux 版 resource_list 的顶层字段 online_groups 为 1 表示支持下列 POST。
+使用本地 Unix 管理套接字，调用进程须为 root 或与 acl_master 同一有效 UID。
+URL 为 /?cmd=命令名，命令名须与 JSON 的 cmd 一致。
+
+```json
+{"cmd":"resource_group_create","data":{"group":"mail","cpu_percent":200}}
+{"cmd":"resource_group_create","data":{"group":"smtp","parent":"mail","memory_max":"256M"}}
+{"cmd":"resource_group_update","data":{"group":"smtp","memory_max":"320M","alert_memory_percent":85}}
+{"cmd":"resource_migrate_check","data":{"path":"/opt/acl/conf/service/smtp.cf","group":"smtp"}}
+{"cmd":"resource_service_move","data":{"path":"/opt/acl/conf/service/smtp.cf","group":"smtp"}}
+{"cmd":"resource_service_move","data":{"path":"/opt/acl/conf/service/smtp.cf","group":"-"}}
+{"cmd":"resource_group_delete","data":{"group":"smtp"}}
+```
+
+组字段使用 resource_ 后的名称。创建和更新也可用 content 传完整组文件来代替各设置项。
+可选的 file 必须等于由组目录和组名解析出的已知配置路径，不能指定任意写入位置。
+修改、删除和服务迁移支持传入 master_web 读取的 revision，版本变化时返回 409。
+迁移只接受实例内完整的服务配置路径。目标 - 表示移出组，请避免以单个连字符命名组。
+预检查不迁移进程，不提交配置，也不预留容量。响应包含 status、msg、timestamp 和 data 数组。
+成功为 200，权限不足为 403，冲突或资源不足为 409，应用或回退失败须核查 msg 及实际归属。
+操作后使用 resource_stat 核实额度，使用 resource_audit 核实结果。
+
+### 13. 整组和批量迁移
+
+resource_list 返回 batch_moves=1 的 Linux 实例支持以下命令。权限、套接字和 POST
+格式沿用第 12 节。下面前两行分别为预检查与执行，预检查不预留资源。
+批量迁移最多 32 个服务，必须传绝对路径，不能重复，也不能包含已经位于目标组的服务。
+
+```json
+{"cmd":"resource_group_move","data":{"group":"read","parent":"storage","check":1}}
+{"cmd":"resource_group_move","data":{"group":"read","parent":"storage"}}
+{"cmd":"resource_group_move","data":{"group":"read","parent":"-"}}
+{"cmd":"resource_service_batch","data":{"group":"read","paths":["/opt/acl/conf/service/a.cf","/opt/acl/conf/service/b.cf"],"check":1}}
+{"cmd":"resource_service_batch","data":{"group":"read","paths":["/opt/acl/conf/service/a.cf","/opt/acl/conf/service/b.cf"]}}
+{"cmd":"resource_audit","data":{"transaction":"1798427456-1492546-4"}}
+```
+
+parent 为 - 表示提升至顶层，批量命令的 group 为 - 表示移出组。
+批量列表也可按顺序传 path0、path1 等，配套的 revision0、revision1 等用于并发版本检查。
+整组命令可传源组文件的 revision。旧 resource_group_update 仍只更新组配置。
+每次请求返回独立的 transaction 字段。执行前的 102 审计与最终状态使用同一编号，
+request 记录受影响的服务路径和归属，before 和 after 记录组路径。重启恢复会写入
+migration_recovery。迁移记录沿用资源审计最近 256 条的保留策略。
