@@ -90,40 +90,23 @@ function create_maintainer_scripts() {
 
     case "${pkg_name}" in
         acl-master)
-            cat > "${control_dir}/conffiles" <<'EOF'
-/opt/soft/acl-master/conf/main.cf
-/opt/soft/acl-master/conf/main.cf.cn
-/opt/soft/acl-master/conf/service/master_web.cf
-/opt/soft/acl-master/conf/service/master_ctld.cf
-/opt/soft/acl-master/conf/service/master_monitor.cf
-EOF
-            # dpkg remembers deleted conffiles even on a reinstall. Keep
-            # pristine copies outside the service scan and conffiles list.
+            # Ship templates only. dpkg resolves conffile conflicts before
+            # postinst, including deletions remembered across remove/install.
             local defaults=/usr/share/acl-master/defaults
-            local config
-            while read -r config; do
-                install -Dm600 "$root_dir$config" \
-                    "$root_dir$defaults/${config##*/}"
-            done < "$control_dir/conffiles"
+            local conf=/opt/soft/acl-master/conf
+            local file
+            for file in main.cf main.cf.cn service/master_web.cf \
+                service/master_ctld.cf service/master_monitor.cf; do
+                install -Dm600 "$root_dir$conf/$file" \
+                    "$root_dir$defaults/${file##*/}"
+                rm "$root_dir$conf/$file"
+            done
 
-            # Before release 6 these were ordinary payload files. dpkg
-            # cannot distinguish local edits on conversion to conffiles.
+            # Pre-6 packages owned main.cf and main.cf.cn as regular files.
+            # Preserve local edits before dpkg removes the old payload.
             cat > "${control_dir}/preinst" <<'EOF'
 #!/bin/sh
 set -e
-# Files manually installed before these services were packaged would
-# otherwise trigger an interactive dpkg conffile prompt.
-if { [ "$1" = install ] || [ "$1" = upgrade ]; } &&
-    dpkg --compare-versions "${2:-0}" lt 3.5.5-8 &&
-    [ -d /opt/soft/acl-master/conf/service ]; then
-    cd /opt/soft/acl-master/conf/service
-    for file in master_ctld.cf master_monitor.cf; do
-        if [ -f "$file" ] && [ ! -L "$file" ]; then
-            test ! -e "$file.acl-save" && test ! -L "$file.acl-save" || exit 1
-            mv "$file" "$file.acl-save"
-        fi
-    done
-fi
 if [ "$1" = upgrade ] && dpkg --compare-versions "$2" lt 3.5.5-6 &&
     [ -d /opt/soft/acl-master/conf ]; then
     cd /opt/soft/acl-master/conf
@@ -141,12 +124,16 @@ EOF
 set -e
 
 if [ "$1" = configure ]; then
+    test ! -L /opt/soft/acl-master/conf
     cd /opt/soft/acl-master/conf
+    test -d service && test ! -L service || exit 1
+    defaults=/usr/share/acl-master/defaults
     for file in main.cf main.cf.cn; do
         old=.acl-legacy-5/$file
         if [ -f "$old" ] && [ ! -L "$old" ]; then
             if [ "$file" = main.cf ] &&
-                sed 's/^resource_group_directory = /#&/' "$file" | cmp -s - "$old"
+                sed 's/^resource_group_directory = /#&/' "$defaults/$file" |
+                    cmp -s - "$old"
             then
                 rm "$old"
             else
@@ -157,12 +144,6 @@ if [ "$1" = configure ]; then
     if [ -d .acl-legacy-5 ]; then
         rmdir .acl-legacy-5
     fi
-    for file in service/master_ctld.cf service/master_monitor.cf; do
-        if [ -f "$file.acl-save" ] && [ ! -L "$file.acl-save" ]; then
-            mv -f "$file.acl-save" "$file"
-        fi
-    done
-    defaults=/usr/share/acl-master/defaults
     for file in main.cf main.cf.cn service/master_web.cf \
         service/master_ctld.cf service/master_monitor.cf; do
         if [ -L "$file" ] || { [ -e "$file" ] && [ ! -f "$file" ]; }; then
@@ -170,7 +151,6 @@ if [ "$1" = configure ]; then
             exit 1
         fi
         if [ ! -e "$file" ]; then
-            echo "Restoring missing configuration: $PWD/$file"
             (umask 077; set -C; cat "$defaults/${file##*/}" > "$file")
         fi
     done
@@ -200,15 +180,6 @@ EOF
 #!/bin/sh
 set -e
 
-if { [ "$1" = abort-upgrade ] || [ "$1" = abort-install ]; } &&
-    [ -d /opt/soft/acl-master/conf ]; then
-    cd /opt/soft/acl-master/conf
-    for file in service/master_ctld.cf service/master_monitor.cf; do
-        if [ -f "$file.acl-save" ] && [ ! -L "$file.acl-save" ]; then
-            mv -f "$file.acl-save" "$file"
-        fi
-    done
-fi
 if [ "$1" = abort-upgrade ] && [ -d /opt/soft/acl-master/conf/.acl-legacy-5 ]; then
     cd /opt/soft/acl-master/conf
     for file in main.cf main.cf.cn; do
