@@ -18,11 +18,11 @@ bool movable(const admin::Deployment& policy, const Strings& files,
 }
 
 // Keep the original group_list data array intact for older clients.
-void memberships(acl::json& out, const string& node,
+void memberships(acl::json& out, const Access& a, const string& node,
 	const admin::Deployment& policy, acl::json& state, bool online)
 {
 	Strings files, active;
-	if (admin::config_map(node, files) != 200)
+	if (admin::config_map(a, node, files, policy) != 200)
 		return;
 	json_node* list = rows(state);
 	for (auto* v = list->first_child(); v; v = list->next_child())
@@ -162,7 +162,7 @@ struct MovePlan {
 		check = c.cmd == "group_tree_check" ||
 			c.cmd == "group_batch_check";
 		addr = a.nodes.at(c.node);
-		if (admin::config_map(c.node, files) != 200)
+		if (admin::config_map(a, c.node, files, p) != 200)
 			return 500;
 		args["operator"] = a.user.name;
 		args["group"] = c.path;

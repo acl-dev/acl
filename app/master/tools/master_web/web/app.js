@@ -603,6 +603,7 @@ function mainConfigDefinitions(){
   queue_directory:[tr('运行工作目录'),tr('acl_master 的工作目录，用于存放运行文件和资源额度策略等实例数据。多个实例应各自使用独立的目录。')],
   reload_timeout:[tr('服务重载超时'),tr('主配置中记录的重载反馈等待时间，单位为毫秒。管理请求中的超时参数决定实际等待时间。超时后请核对服务状态。')],
   scan_subdir:[tr('扫描子目录'),tr('启用时，扫描服务配置目录也会查找子目录中的配置文件。关闭时只扫描指定目录的当前层。文件仍须匹配允许的扩展名。')],
+  config_directory:[tr('主配置目录'),tr('当前节点加载 main.cf 主配置文件的目录。')],
   service_directory:[tr('服务配置目录'),tr('启动或重载时，acl_master 自动扫描此目录中匹配扩展名的服务配置文件。已自动加载的文件无需再写入服务清单。')],
   service_file:[tr('服务清单文件'),tr('指定额外加载的服务配置文件清单，可用于登记自动扫描目录之外的服务。每行的第一个字段是服务配置文件路径。')],
   service_throttle_time:[tr('故障重试间隔'),tr('服务进程启动失败或异常退出触发暂停时，acl_master 等待指定秒数再尝试创建进程，避免连续失败时频繁拉起。')],
@@ -1235,7 +1236,7 @@ function configTable(){
   cell(f.id,(f.remote?tr('远端 · '):tr('本机 · '))+node,'config'),esc(f.path)+membershipText(membership(f)),f.publish?status(f.publish===2?tr('节点发布程序'):tr('重启服务')):status(tr('仅保存'),'grey'),action(tr('编辑与版本'),'file',f)+applyButton(membership(f))
  ]);
  return panel(tr('配置文件'),table([tr('标识'),tr('节点文件路径'),tr('发布策略'),tr('操作')],rows,
-  keyword?tr('没有匹配的配置'):tr('请在访问文件旁的 .configs 清单中登记本机配置文件')),basket.length?action(tr('待提交 · ')+basket.length,'draft',{},'primary'):`<small>${tr("预览差异后可加入发布单")}</small>`,rows.length);
+  keyword?tr('没有匹配的配置'):tr('未发现可管理的配置，请检查节点的本机管理套接字')),basket.length?action(tr('待提交 · ')+basket.length,'draft',{},'primary'):`<small>${tr("预览差异后可加入发布单")}</small>`,rows.length);
 }
 
 // Bound the LCS matrix for unusually long files. Always show the full changed block.
@@ -1733,7 +1734,7 @@ async function openQuota(r){
   const files=await request('config_list');
   if(epoch!==generation||!$('dialog').open)return;
   const matches=(files.data||[]).filter(f=>f.path===r.conf);
-  if(matches.length!==1)throw Error(tr('请先在该节点的 .configs 清单中唯一登记服务路径 ')+r.conf);
+  if(matches.length!==1)throw Error(tr('无法匹配服务配置，请检查服务状态和目录权限 ')+r.conf);
   const file=matches[0],doc=await request('config_read',{id:file.id});
   if(epoch!==generation||!$('dialog').open)return;
   if(quotaType(doc.content)!=='service')throw Error(tr('未识别服务配置，请在配置管理中核对文件'));
@@ -1997,7 +1998,7 @@ function groupTable(){
    detail=countLabel(total,' 个直属服务','direct service');
   }else{
    state=!s?(data.resources?tr('已停止'):tr('状态未知')):s.proc_total?tr('运行中'):tr('待命');
-   detail=!f?tr('未登记'):f.approval?tr('需审批'):f.publish===1?tr('可发布'):f.publish===2?tr('自定义发布'):tr('仅保存');
+   detail=!f?tr('配置不可用'):f.approval?tr('需审批'):f.publish===1?tr('可发布'):f.publish===2?tr('自定义发布'):tr('仅保存');
    if(s){
     cpu=fmt(s.cpu_limit_percent,'%');memory=bytes(s.memory_max);tasks=fmt(s.tasks_max);
     ops=action(tr('详情'),'resource',s);

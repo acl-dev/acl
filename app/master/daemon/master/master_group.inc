@@ -52,6 +52,30 @@ struct File {
 		return ok;
 	}
 
+	// Keep the registered service identity, but stage and journal
+	// changes in the physical directory, even for bin/../conf.
+	bool load_service(const string &file, const string &expected)
+	{
+		if (file.empty() || file[0] != '/' || file.size() >= PATH_MAX)
+			return false;
+		std::istringstream input(file);
+		string part, full;
+		while (std::getline(input, part, '/')) {
+			if (part.empty() || part == ".")
+				continue;
+			if (part == "..")
+				full = full.substr(0, full.rfind('/'));
+			else
+				full += "/" + part;
+		}
+		// load rejects symlinks. Verify that collapsing ".." did
+		// not change which file the service actually uses.
+		struct stat info;
+		return load(full, false, expected)
+			&& !lstat(file.c_str(), &info)
+			&& info.st_dev == st.st_dev && info.st_ino == st.st_ino;
+	}
+
 	bool stage(const string &next)
 	{
 		if (next.empty() || next.size() > 262144)

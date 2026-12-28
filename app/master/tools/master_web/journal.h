@@ -103,7 +103,8 @@ bool recover_target(const Access& a)
 	if (old.empty() || next.empty() || !a.nodes.count(c.node) ||
 		a.nodes.at(c.node) != addr || !policy.load_policy(c.node) ||
 		!policy.endpoint.empty() ||
-		config_map(c.node, paths) != 200 || !paths.count(c.path) ||
+		config_map(a, c.node, paths, policy) != 200 ||
+		!paths.count(c.path) ||
 		paths.at(c.path) != field(r, "path") ||
 		(handler.empty() ? !policy.services.count(c.path)
 				: policy.handlers[c.path] != handler))

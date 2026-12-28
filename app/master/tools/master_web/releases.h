@@ -166,7 +166,7 @@ int invoke(const Access& a, Item& it, const string& cmd, acl::json& result,
 		policy.remote;
 	if (local) {
 		Strings paths;
-		if (admin::config_map(it.node, paths) != 200 ||
+		if (admin::config_map(a, it.node, paths, policy) != 200 ||
 			!paths.count(it.id) ||
 			(!policy.handlers.count(it.id) &&
 				!policy.services.count(it.id)))

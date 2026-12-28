@@ -317,7 +317,7 @@ struct Batch {
 			"revision or unsafe file";
 			files.emplace_back(new File);
 			File &f = *files.back();
-			if (from == name || !f.load(path, false, rev))
+			if (from == name || !f.load_service(path, rev))
 				return 409;
 			Settings fields;
 			fields["master_resource_group"] = name;

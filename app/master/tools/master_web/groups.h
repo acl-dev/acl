@@ -112,8 +112,8 @@ int move_service(Access& a, const Call& c, json_node& input,
 {
 	Strings files;
 	const string& addr = a.nodes.at(c.node);
-	msg = "仅可迁移已登记且无需审批或自定义发布的本机服务";
-	if (admin::config_map(c.node, files) != 200 ||
+	msg = "仅可迁移已加载且无需审批或自定义发布的本机服务";
+	if (admin::config_map(a, c.node, files, policy) != 200 ||
 		!files.count(c.path) ||
 		!movable(policy, files, files.at(c.path)))
 		return 403;
@@ -149,7 +149,7 @@ int move_service(Access& a, const Call& c, json_node& input,
 }
 
 int mutate(Store& store, Access& a, const Call& c, json_node& input,
-	string& msg)
+	const admin::Deployment& policy, string& msg)
 {
 	const string& id = c.path;
 	bool live = c.cmd.find("group_live_") == 0;
@@ -166,7 +166,7 @@ int mutate(Store& store, Access& a, const Call& c, json_node& input,
 			return 409;
 	}
 	Strings files;
-	if (admin::config_map(c.node, files) != 200)
+	if (admin::config_map(a, c.node, files, policy) != 200)
 		return 500;
 	string path = exists ? old.doc.path : store.dir + "/" + id + ".cf";
 	Strings args;
@@ -301,7 +301,8 @@ bool handle(HttpRequest& req, HttpResponse& res, json_node& input,
 				root.add_number("online", 1);
 			if (field(info, "batch_moves") == "1")
 				root.add_number("batch", 1);
-			memberships(out, c.node, policy, state, online);
+			memberships(out, a, c.node, policy, state,
+				online);
 		}
 		root.add_number("status", 200);
 		return send(res, 200, root.to_string().c_str());
@@ -329,7 +330,7 @@ bool handle(HttpRequest& req, HttpResponse& res, json_node& input,
 			!kill(pid, SIGHUP) ? 200 : 503;
 		msg = "仅可重载通过本机管理套接字核实的父进程";
 	} else {
-		status = mutate(store, a, c, input, msg);
+		status = mutate(store, a, c, input, policy, msg);
 	}
 	audit(a.user, c, req.getRemoteAddr(), status);
 	if (status != 200)

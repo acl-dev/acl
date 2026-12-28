@@ -213,7 +213,7 @@ def test(installed, existing=()):
         assert (conf / 'resource').stat().st_mode & 0o777 == 0o700
         for name in ['main.cf', *(f'service/{s}.cf' for s in SERVICES),
                      'master_web.access',
-                     'master_web.access.deploy', 'master_web.access.configs']:
+                     'master_web.access.deploy']:
             path = conf / name
             if name.startswith('master_web.access'):
                 assert path.stat().st_mode & 0o777 == 0o600
@@ -223,9 +223,6 @@ def test(installed, existing=()):
             path.write_text(text.replace('127.0.0.1|8088', f'127.0.0.1|{port}'))
         assert (conf / 'master_web.access.deploy').read_text().strip() == (
             f'groups local {home}/conf/resource')
-        assert (conf / 'master_web.access.configs').read_text().splitlines() == [
-            f'local main {home}/conf/main.cf',
-            *(f'local {s} {home}/conf/service/{s}.cf' for s in SERVICES)]
         token = next(row.split()[4] for row in
                      (conf / 'master_web.access').read_text().splitlines()
                      if row.startswith('user admin '))

@@ -320,7 +320,7 @@ int migrate(Settings args, const string &name, bool check, const char *&msg)
 	string before = s->resource ? s->resource->name : "";
 	msg = "already in target group, stale revision or unsafe service file";
 	File file;
-	if (before == name || !file.load(path, false, rev))
+	if (before == name || !file.load_service(path, rev))
 		return 409;
 	Settings field;
 	field["master_resource_group"] = name;

@@ -225,35 +225,6 @@ int users(const Access& a, const Call& c, json_node& input, acl::json& out)
 	return replace_file(doc, next);
 }
 
-// Separate from the access file so older web binaries can read the same
-// accounts.
-int config_map(const string& node, Strings& paths)
-{
-	Document map;
-	struct stat info;
-	if (lstat((filename() + ".configs").c_str(), &info))
-		return errno == ENOENT ? 200 : 500;
-	if (!map.read_file(filename() + ".configs"))
-		return 500;
-	std::istringstream lines(map.text);
-	string line;
-	while (std::getline(lines, line)) {
-		std::istringstream row(line);
-		string host, id, path, extra;
-		if (!(row >> host) || host[0] == '#')
-			continue;
-		if (!(row >> id >> path) || (row >> extra) ||
-			!name_ok(host) || !name_ok(id) || path[0] != '/' ||
-			path.size() > 4095 || path.size() < 4 ||
-			path.substr(path.size() - 3) != ".cf")
-			return 500;
-		if (host == node &&
-			!paths.insert(std::make_pair(id, path)).second)
-			return 500;
-	}
-	return 200;
-}
-
 bool version_id(const string& s)
 {
 	return s.size() == 32 &&
@@ -373,6 +344,7 @@ bool private_folder(const string& dir)
 #include "health.h"
 #include "deployment.h"
 #include "sample.h"
+int config_map(const Access&, const string&, Strings&, const Deployment&);
 #include "journal.h"
 } // namespace admin
 
@@ -381,12 +353,15 @@ bool private_folder(const string& dir)
 namespace admin
 {
 
+#include "discovery.h"
+
 int configs(const Access& a, const Call& c, json_node& input, acl::json& out,
 	const Deployment& policy, string& message)
 {
 	Strings paths;
-	if (config_map(c.node, paths) != 200)
-		return 500;
+	int status = config_map(a, c.node, paths, policy);
+	if (status != 200)
+		return status;
 	json_node& arr = out.create_array();
 	if (c.cmd == "config_list") {
 		for (const auto& p : paths) {
@@ -661,14 +636,14 @@ bool handle(HttpRequest& req, HttpResponse& res, json_node& input,
 	if (code != 200) {
 		const char* msg = code == 409
 			? "内容已更新或账号冲突，请刷新后重试"
-			: code == 403 ? "未登记该文件或禁止修改自身账号"
+			: code == 403 ? "找不到可管理的配置或禁止修改自身账号"
 			: code == 404 ? "备份不存在或不属于此文件"
 			: code == 413 ? "文件超过 256 KiB"
 			: code == 422 ? "无法读取配置，请检查 UTF-8 "
 				"编码、文件大小、类型和权限"
 			: code == 400
 			? "请检查权限范围、配置赋值、花括号及文件是否有变化"
-			: "请检查配置清单、目录权限及备份空间";
+			: "请检查节点连接、目录权限及备份空间";
 		return error(res, code, msg);
 	}
 	out.get_root().add_number("status", 200);

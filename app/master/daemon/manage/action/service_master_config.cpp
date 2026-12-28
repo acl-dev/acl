@@ -20,6 +20,8 @@ bool service_master_config::run(acl::json& json)
 	res.status = 200;
 	res.msg    = "ok";
 
+	res.data["config_directory"] = acl_var_master_conf_dir;
+	res.data["resource_group_directory"] = acl_var_master_resource_dir;
 	res.data[ACL_VAR_MASTER_STOP_KILL] = acl_var_master_stop_kill;
 	res.data[ACL_VAR_MASTER_THROTTLE_TIME] =
 		acl::string::parse_int(acl_var_master_throttle_time);

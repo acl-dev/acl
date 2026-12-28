@@ -47,15 +47,3 @@ if missing "$access.deploy"; then
         *) echo "Set resource_group_directory to enable groups" >&2 ;;
     esac
 fi
-
-if missing "$access.configs"; then
-    (
-        set -C
-        {
-            echo "local main $prefix/conf/main.cf"
-            for service in master_web master_ctld master_monitor; do
-                echo "local $service $prefix/conf/service/$service.cf"
-            done
-        } > "$access.configs"
-    )
-fi

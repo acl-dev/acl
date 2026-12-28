@@ -8,7 +8,7 @@ PROG = master_web
 $(OBJ_PATH)/main.o: $(OBJ_PATH)/web_assets.h
 $(OBJ_PATH)/web_assets.h: embed.py web/index.html web/style.css web/app.js web/en.js
 	python3 embed.py $@
-$(OBJ_PATH)/console.o: admin.h validation.h deployment.h
+$(OBJ_PATH)/console.o: admin.h discovery.h validation.h deployment.h
 $(OBJ_PATH)/console.o: journal.h releases.h
 $(OBJ_PATH)/console.o: health.h sample.h lifecycle.h rollout.h
 
