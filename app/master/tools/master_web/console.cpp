@@ -21,6 +21,7 @@
 #endif
 
 extern char* web_access_file;
+extern char* web_doc_root;
 using acl::json_node;
 using std::string;
 
@@ -197,6 +198,8 @@ bool service_action(const string& cmd)
 
 bool permitted(const Account& u, const string& cmd)
 {
+	if (cmd == "help_list" || cmd == "help_read")
+		return u.roles != "config_agent";
 	if (contains("list,stat,resource_list,resource_stat,catalog", cmd))
 		return role(u, "viewer") || role(u, "monitor") ||
 			role(u, "operator") || role(u, "resource_admin") ||
@@ -221,6 +224,7 @@ bool permitted(const Account& u, const string& cmd)
 }
 
 struct Call {
+	string doc;
 	string cmd, node, group, path, pid, mode, ttl, reason, signal;
 	Strings limits;
 	bool write() const
@@ -282,7 +286,7 @@ struct Call {
 				!seen.insert(v->tag_name()).second)
 				return false;
 			string k = v->tag_name();
-			if (!contains("cmd,node,path,group,pid,mode,ttl,"
+			if (!contains("cmd,node,doc,path,group,pid,mode,ttl,"
 				"reason,signum,limits",
 				k))
 				return false;
@@ -301,6 +305,14 @@ struct Call {
 		reason = field(input, "reason");
 		signal = field(input, "signum");
 		if (!name_ok(cmd) || (cmd != "session" && !name_ok(node)))
+			return false;
+		if (cmd == "help_read" || cmd == "help_list") {
+			doc = field(input, "doc");
+			if (cmd == "help_list")
+				return seen.size() == 2;
+			return seen.size() == 3 && name_ok(doc);
+		}
+		if (seen.count("doc"))
 			return false;
 		if ((!path.empty() &&
 			    (path[0] != '/' || path.size() > 4096)) ||
@@ -569,6 +581,7 @@ bool read_audit(HttpResponse& res, const string& node)
 #include "admin.h"
 #include "releases.h"
 #include "groups.h"
+#include "help.h"
 
 bool dispatch(HttpRequest& req, HttpResponse& res, Access& a, const Call& c)
 {
@@ -598,6 +611,8 @@ bool dispatch(HttpRequest& req, HttpResponse& res, Access& a, const Call& c)
 		return deny();
 	if (c.cmd == "web_audit")
 		return read_audit(res, c.node);
+	if (c.cmd == "help_list" || c.cmd == "help_read")
+		return manuals::serve(res, c.doc);
 	const string& addr = a.nodes[c.node];
 	Strings& catalog = a.catalog[c.node];
 	if (contains("catalog,start", c.cmd) &&

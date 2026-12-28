@@ -31,6 +31,8 @@ for service in master_ctld master_monitor; do
     chmod 600 "$conf/service/$service.cf"
 done
 install -m 755 packaging/master-init.sh "$home/sh/master-init.sh"
+install -d -m 755 "$home/doc"
+install -m 644 app/master/doc/*.md "$home/doc/"
 # Only change staged package defaults. Keep the standalone daemon opt-in.
 sed -e 's/^#resource_group_directory = /resource_group_directory = /' \
     -e 's/^#resource_prometheus = 0$/resource_prometheus = 1/' \

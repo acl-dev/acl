@@ -27,7 +27,21 @@ MASTER_WEB_ACCESS="$PWD/master_web.access" ./master_web
 
 直接构建时读取程序同目录的 `web/`。安装到 `sbin/master_web` 后读取安装根目录的 `conf/web/`，与进程工作目录无关。可在 master_web.cf 中设置 `web_root` 指向其他绝对路径。未设置 web_root 时使用默认目录。若旧配置显式指定了旧的 web/ 路径，升级后请改为 conf/web/ 的绝对路径或保留自定义页面。首次从内嵌版本升级时，请同时部署程序和静态目录。
 
-服务按请求读取 index.html、logo.svg、style.css、en.js 和 app.js，替换这些文件后刷新浏览器即可。目录中其他文件不会对外提供。仅允许受信任的管理员修改文件。升级安装会更新这五个文件，自定义页面建议另设 web_root。
+服务按请求读取 index.html、logo.svg、style.css、en.js、app.js、help.js 和 markdown-it.min.js，替换这些文件后刷新浏览器即可。目录中其他文件不会对外提供。仅允许受信任的管理员修改文件。升级安装会更新这些文件，自定义页面建议另设 web_root。
+
+## 在线帮助
+
+登录后点击侧栏的「在线帮助」或桌面顶栏的书本按钮。默认读取本机
+`/opt/soft/acl-master/doc`，切换管理节点不会读取远端文件。旧配置无需新增参数。
+自定义安装可在 Web 服务块内设置 `web_doc_root`，使用独立、可信的绝对目录。
+从源码试用时可将其设为仓库中 `app/master/doc` 的绝对路径。
+
+帮助页使用本地 markdown-it 渲染 Markdown，关闭原始 HTML 和图片加载。
+`POST /api` 的 `help_list` 和 `help_read` 沿用登录令牌和节点授权。
+目录中符合要求的文档对所有获准登录的普通用户可见，请勿存放敏感资料。
+仅列出顶层非隐藏的普通 `.md` 文件，文件名限 128 个英文字母、数字、
+点、连字符或下划线，非空且不超过 1 MiB，禁止符号链接和多重硬链接。
+相同文件名加 `_EN` 后缀作为英文版，例如 `README_EN.md`。
 
 ## 后端代码检查
 

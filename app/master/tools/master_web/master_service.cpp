@@ -6,6 +6,7 @@
 
 char *web_access_file;
 char *web_root;
+char *web_doc_root;
 char *var_cfg_libcrypto_path;	// For OpenSSL, MbedTLS
 char *var_cfg_libx509_path;	// For MbedTLS
 char *var_cfg_libssl_path;	// For OpenSSL, MbedTLS, and PolarSSL
@@ -15,6 +16,7 @@ char *var_cfg_key_pass;		// For OpenSSL, MbedTLS, and PolarSSL
 
 acl::master_str_tbl var_conf_str_tab[] = {
 	{ "web_root", "", &web_root },
+	{ "web_doc_root", "/opt/soft/acl-master/doc", &web_doc_root },
 	{ "web_access_file", "master_web.access", &web_access_file },
 	{ "libcrypto_path",	"",	&var_cfg_libcrypto_path	},
 	{ "libx509_path",	"",	&var_cfg_libx509_path	},

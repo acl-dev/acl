@@ -8,6 +8,8 @@
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 <script defer src="/en.js"></script>
+<script defer src="/markdown-it.min.js"></script>
+<script defer src="/help.js"></script>
 <script defer src="/app.js"></script>
 </head>
 <body>
@@ -68,6 +70,7 @@
 <header><button data-action="menu" title="菜单" aria-label="菜单"></button><div class="crumb">管理控制台 <span>/</span> <b id="page"></b></div>
 <div class="tools"><span id="state"></span><label class="select" id="nodes"><select id="node" aria-label="选择节点"></select></label>
 <label class="select"><select id="interval" aria-label="自动刷新"><option value="0">手动刷新</option><option value="5" selected>每 5 秒</option><option value="15">每 15 秒</option><option value="60">每分钟</option></select></label>
+<button type="button" data-page="help" title="在线帮助" aria-label="在线帮助"></button>
 <button type="button" class="language" lang="en">English</button>
 <button data-action="refresh" title="立即刷新" aria-label="立即刷新"></button></div></header>
 <main>

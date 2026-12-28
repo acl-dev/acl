@@ -1,5 +1,7 @@
 # acl_master 服务器框架远程管理
 
+**简体中文** | [English](protocol_EN.md)
+
 ## 远程管理功能
 
 ---

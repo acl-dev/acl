@@ -137,5 +137,6 @@ service master_web
 #	key_pass =
 
 	web_root = {install_path}/conf/web
+	web_doc_root = {install_path}/doc
 	web_access_file = {install_path}/conf/master_web.access
 }

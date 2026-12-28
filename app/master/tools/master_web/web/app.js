@@ -2,6 +2,7 @@
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const paths={
+ book:'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
  chevron:'M9 5l7 7-7 7',
  home:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
  server:'M3 4h18v6H3zM3 14h18v6H3zM6 7h1m-1 10h1',
@@ -25,6 +26,8 @@ const paths={
 const icon=k=>`<svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[k]}"/></svg>`;
 document.querySelectorAll('button[data-action]').forEach(b=>b.innerHTML=icon(b.dataset.action==='reveal'?'eye':b.dataset.action));
 $('nodes').insertAdjacentHTML('afterbegin',icon('server'));
+const helpButton=document.querySelector('header [data-page="help"]');
+if(helpButton)helpButton.innerHTML=icon('book');
 
 let token='',user,node='',page='overview',tab='',keyword='',generation=0,timer,toastTimer,busy=false;
 let data={},historyPoints=[],refs=[],writing=false;
@@ -73,7 +76,7 @@ async function request(cmd,params={},host=node){
  const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+cred},
   body:JSON.stringify({node:host,cmd,...params}),signal:AbortSignal.timeout(cmd==='config_publish'?65000:26000)});
  if(res.status===401&&cred===token){logout();$('login-error').textContent=tr('令牌无效或已撤销，请重新登录');}
- if(res.ok&&cmd==='metrics')return await res.text();
+ if(res.ok&&(cmd==='metrics'||cmd==='help_read'))return await res.text();
  const out=await res.json();
  if(cmd==='release_list'&&token===cred)needsRecovery=!!out.pending;
  if(cmd==='config_read'||cmd==='config_list'){
@@ -112,17 +115,25 @@ function changeNode(id){
  node=id;$('node').value=node;historyPoints=[];data={};go('overview');
 }
 $('node').onchange=e=>changeNode(e.target.value);
-function schedule(){clearInterval(timer);if(+$('interval').value)timer=setInterval(()=>{if(!document.hidden&&!document.querySelector('dialog[open]')&&!busy)refresh()},+$('interval').value*1000)}
+function schedule(){
+ clearInterval(timer);
+ const interval=$('interval');
+ interval.parentElement.hidden=page==='help';
+ if(page!=='help'&&+interval.value)timer=setInterval(()=>{
+  if(!document.hidden&&!document.querySelector('dialog[open]')&&!busy)refresh();
+ },+interval.value*1000);
+}
 $('interval').onchange=schedule;
-function go(next,selected=''){
+function go(next,selected='',anchor=''){
  if(!pages().includes(next))return;
  searchFolds.clear();pickedServices.clear();
  data={};refs=[];$('state').textContent=tr('连接中');$('state').className='';page=next;tab=selected||({resources:'tree',alerts:'active',audit:'resource'}[next]||'');keyword='';
  $('shell').classList.remove('open');$('page').textContent=$('title').textContent=sections[page][0];
  lastUpdate=null;updateTimestamp();$('warning').hidden=true;$('view').innerHTML=empty(tr('正在读取节点数据…'),'refresh');
- navigation();filters();schedule();refresh();window.scrollTo(0,0);
+ navigation();filters();schedule();refresh(anchor);window.scrollTo(0,0);
 }
 function filters(){
+ if(page==='help')return $('filters').replaceChildren();
  const choices={resources:{tree:tr('全部层级'),group:tr('资源组'),service:tr('服务'),worker:'Worker'},alerts:{active:tr('当前告警'),history:tr('历史事件')},audit:{resource:tr('资源审计'),migration:tr('迁移事务'),web:tr('Web 操作')}}[page];
  const input=['overview','config','nodes'].includes(page)?'':`<input id="search" type="search" aria-label="${tr("搜索")}" placeholder="${page==='metrics'?tr('搜索指标名称、原始指标名或标签'):tr('搜索名称、路径、PID 或关键词')}">`;
  $('filters').innerHTML=(choices?'<div class="tabs">'+Object.entries(choices).map(([k,v])=>`<button data-tab="${k}" class="${tab===k?'active':''}">${v}</button>`).join('')+'</div>':'')+input;
@@ -132,8 +143,16 @@ function filters(){
  }
  if($('search'))$('search').oninput=e=>{keyword=e.target.value.trim();searchFolds.clear();render()};
 }
-async function refresh(){
+async function refresh(anchor=''){
  const epoch=++generation,host=node;
+ if(page==='help'){
+  busy=false;
+  if(typeof loadHelp!=='function'){
+   $('view').innerHTML=empty(tr('文档渲染组件未加载，请检查静态文件。'),'book');
+   return;
+  }
+  return loadHelp(epoch,anchor);
+ }
  busy=true;
  const items={};
  if(['overview','services'].includes(page))Object.assign(items,{services:'list',catalog:'catalog'});
@@ -2348,7 +2367,8 @@ function localizeLabels(){
  sections={
   overview:[tr('运行概览'),'home',tr('工作台')],services:[tr('服务管理'),'server'],resources:[tr('资源监控'),'stack'],
   groups:[tr('资源组管理'),'stack'],policies:[tr('额度策略'),'tune'],alerts:[tr('告警事件'),'alarm',tr('监控与审计')],metrics:['Prometheus','pulse'],
-  audit:[tr('操作审计'),'audit'],nodes:[tr('节点管理'),'node',tr('系统')],config:[tr('主配置'),'config'],files:[tr('配置管理'),'tune'],accounts:[tr('用户与权限'),'process'],releases:[tr('发布中心'),'stack']
+  audit:[tr('操作审计'),'audit'],nodes:[tr('节点管理'),'node',tr('系统')],config:[tr('主配置'),'config'],files:[tr('配置管理'),'tune'],accounts:[tr('用户与权限'),'process'],releases:[tr('发布中心'),'stack'],
+  help:[tr('在线帮助'),'book']
  };
  labels={resource_config_apply:tr('保存并立即生效'),resource_config_check:tr('资源配置预检查'),resource_group_move:tr('整组迁移'),resource_service_batch:tr('批量迁移'),migration_recovery:tr('迁移恢复'),group_tree_move:tr('整组迁移'),group_batch_move:tr('批量迁移'),config_publish:tr('发布配置'),config_validate:tr('参数校验'),config_restore:tr('回滚配置'),config_save:tr('保存配置'),config_backup:tr('手动备份'),user_create:tr('新建用户'),user_update:tr('修改权限'),user_rotate:tr('轮换令牌'),user_delete:tr('删除用户'),group:tr('资源组'),service:tr('服务'),worker:'Worker',permanent:tr('永久'),temporary:tr('临时'),timed:tr('限时'),all:tr('全部'),high:tr('超限'),recovered:tr('已恢复'),oom:'OOM',cpu:'CPU',memory:tr('内存'),tasks:tr('任务数'),start:tr('启动'),stop:tr('停止'),reload:tr('重载'),restart:tr('重启'),signal:tr('发送信号'),kill:tr('强制停止'),set:tr('调整额度'),reset:tr('恢复额度'),expire:tr('到期恢复'),resource_set:tr('调整额度'),resource_reset:tr('恢复额度'),active:tr('已绑定'),unmanaged:tr('未纳管'),inactive:tr('空闲'),unavailable:tr('不可用')};
  recordFields=recordDefinitions();
@@ -2591,6 +2611,7 @@ function applyLocale(){
  if(!user)return;
  $('roles').textContent=roleText(user.roles);
  $('page').textContent=$('title').textContent=sections[page][0];
+ if(page==='help')return go('help',tab);
  const state=$('state');
  state.textContent=state.className==='online'?(page==='files'?tr('配置管理'):page==='accounts'?tr('本机管理'):tr('在线')):
   state.className==='offline'?tr('连接异常'):tr('连接中');
@@ -2601,13 +2622,14 @@ function applyLocale(){
  if(Object.keys(data).length)render();
  else $('view').innerHTML=empty(tr('正在读取节点数据…'),'refresh');
 }
+function changeLanguage(language){
+ locale=language;
+ try{localStorage.setItem(preference,locale)}catch{}
+ $('login-error').textContent='';
+ applyLocale();
+}
 collectShellText();
 for(const button of document.querySelectorAll('.language')){
- button.onclick=()=>{
-  locale=locale==='en'?'zh-CN':'en';
-  try{localStorage.setItem(preference,locale)}catch{}
-  $('login-error').textContent='';
-  applyLocale();
- };
+ button.onclick=()=>changeLanguage(locale==='en'?'zh-CN':'en');
 }
 applyLocale();

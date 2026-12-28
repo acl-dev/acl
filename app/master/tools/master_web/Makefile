@@ -13,3 +13,4 @@ $(OBJ_PATH)/console.o: health.h sample.h lifecycle.h rollout.h
 check-style:
 	python3 check_style.py
 $(OBJ_PATH)/console.o: groups.h group_store.h group_moves.h live_config.h
+$(OBJ_PATH)/console.o: help.h

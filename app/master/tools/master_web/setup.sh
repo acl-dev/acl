@@ -32,7 +32,8 @@ tmp=$(mktemp -d "$root/.web.XXXXXXXX")
 trap 'rm -f "$tmp/master_web" "$tmp/master_web.cf" "$tmp"/asset; rmdir "$tmp"' EXIT
 mkdir -p "$root/conf/web"
 chmod 755 "$root/conf/web"
-for file in index.html logo.svg style.css app.js en.js; do
+for file in index.html logo.svg style.css app.js en.js help.js \
+    markdown-it.min.js; do
     install -m 644 "web/$file" "$tmp/asset"
     mv -f "$tmp/asset" "$root/conf/web/$file"
 done
@@ -46,6 +47,10 @@ fi
 if [ -n "$stage" ]; then
     echo "On the target run $dest/sbin/master_web init $dest/conf/master_web.access"
     exit 0
+fi
+if [ -f ../../doc/README.md ]; then
+    install -d -m 755 "$root/doc"
+    install -m 644 ../../doc/*.md "$root/doc/"
 fi
 access=$root/conf/master_web.access
 if [ ! -e "$access" ]; then

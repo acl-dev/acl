@@ -116,6 +116,8 @@ int main(int argc, char** argv)
 		.Get("/style.css",
 			asset("style.css", "text/css; charset=utf-8"))
 		.Get("/en.js", asset("en.js", js))
+		.Get("/markdown-it.min.js", asset("markdown-it.min.js", js))
+		.Get("/help.js", asset("help.js", js))
 		.Get("/app.js", asset("app.js", js))
 		.Get("/health",
 			[](HttpRequest&, HttpResponse& r) {

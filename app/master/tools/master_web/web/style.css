@@ -422,3 +422,51 @@ table:has(.service-help) .actions .link{padding:3px 4px}
 .metric-guide pre{padding:12px 14px;background:var(--paper);border:1px solid var(--line);border-radius:8px;white-space:pre-wrap;max-width:620px;user-select:all}
 .metric-guide code{color:var(--ink)}
 .metric-guide .actions{justify-content:flex-start;flex-wrap:wrap;margin-top:18px}
+
+/* Local documentation. Keep the manual and the console tables independent. */
+.manual-layout{display:grid;grid-template-columns:228px minmax(0,1fr);align-items:start;gap:20px}
+.manual-side{position:sticky;top:84px;max-height:calc(100vh - 104px);overflow:auto;padding:10px}
+.manual-side button{display:flex;justify-content:start;width:100%;padding:9px 10px;gap:9px;text-align:left;white-space:normal;overflow-wrap:anywhere;border:0;color:#485e7d}
+.manual-side button:hover,.manual-books [aria-current]{background:#edf3ff;color:var(--blue)}
+.manual-books [aria-current]{font-weight:600}
+.manual-outline{border-block:1px solid var(--line);padding:11px 0;margin:8px 0}
+.manual-outline summary{color:var(--muted);padding:4px 10px;font-size:12px;font-weight:600}
+.manual-outline button{padding:6px 10px}
+.manual-outline .subheading{padding-left:21px;color:var(--muted);font-size:12px}
+.manual-side .manual-top{color:var(--blue)}
+.manual-paper{padding:clamp(18px,3vw,44px);overflow-wrap:anywhere}
+.manual-file{display:flex;align-items:center;gap:7px;color:var(--muted);font:12px/1.5 ui-monospace,monospace;margin-bottom:12px}
+.manual-file svg{color:var(--blue)}
+.manual-paper article{font-size:15px;line-height:1.85;color:#354966}
+.manual-paper :is(h1,h2,h3,h4,h5,h6){color:var(--ink);line-height:1.4;scroll-margin-top:84px}
+.manual-paper h1{font-size:clamp(21px,2vw,28px)}
+.manual-paper h2{margin:32px 0 12px;padding-bottom:9px;border-bottom:1px solid var(--line);font-size:20px}
+.manual-paper h3{margin:24px 0 10px;font-size:17px}
+.manual-paper p{margin:12px 0}
+.manual-paper a{color:var(--blue);text-decoration:underline;text-decoration-color:#bfd0ff;text-underline-offset:3px}
+.manual-paper a:hover{text-decoration-color:currentColor}
+.manual-paper :is(ul,ol){padding-left:1.55em}
+.manual-paper li+li{margin-top:7px}
+.manual-paper li::marker{color:var(--blue)}
+.manual-paper :not(pre)>code{color:#224aa6;background:#eff4fe;padding:2px 5px;border-radius:4px}
+.manual-paper pre{background:#172641;color:#e7f0ff;padding:16px 18px;border-radius:9px;overflow:auto}
+.manual-paper pre,.manual-paper pre code{white-space:pre;overflow-wrap:normal}
+.manual-paper blockquote{border-left:3px solid #7293ef;padding:1px 16px;background:#f5f8ff;margin:16px 0}
+.manual-paper hr{border:0;border-top:1px solid var(--line)}
+.manual-table{overflow:auto;border:1px solid var(--line);border-radius:9px;margin:16px 0}
+.manual-table table{white-space:normal;font-size:14px;line-height:1.7}
+.manual-table :is(td,th){min-width:130px;max-width:none;vertical-align:top;padding:11px 15px}
+.manual-table th{font-size:13px}
+.manual-table td:first-child{min-width:170px}
+@media(max-width:1120px){
+ .manual-layout{grid-template-columns:198px minmax(0,1fr);gap:14px}
+}
+@media(max-width:900px){
+ header [data-page=help]{display:none}
+ .manual-layout{grid-template-columns:minmax(0,1fr)}
+ .manual-side{position:static;max-height:none}
+ .manual-books{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}
+ .manual-side .manual-top{display:none}
+ .manual-outline{border-bottom:none;margin-bottom:0;padding-bottom:0}
+ .manual-paper article{font-size:14px}
+}

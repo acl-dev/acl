@@ -178,6 +178,17 @@ The Acl server framework consists of two parts:
 1. **Service Manager (acl_master)**: Derived from the famous Postfix MTA's master process, extensively extended to become a general-purpose service manager
 2. **Service Templates**: Provides multiple service templates for developers to choose from
 
+**Service Management with `acl_master`**
+
+`acl_master` scans the service configuration directory at startup and identifies each service by its full configuration path. This lets you run multiple instances of the same executable with separate settings and resource limits.
+
+- **Process supervision** — Start, stop, reload or restart individual services. If a worker exits unexpectedly, `acl_master` can start a replacement according to the service policy.
+- **Resource control** — On Linux with cgroup v2, set CPU, memory and task limits for nested groups, services and individual workers. Adjust limits or move running services between groups without reloading `acl_master` or restarting workers.
+- **Monitoring and alerts** — Track resource usage, receive threshold and out-of-memory (OOM) notifications through `master_monitor`, review change history and export Prometheus metrics.
+- **Administration and deployment** — Use `master_ctl` or the HTTP API for automation. Use `master_web` to manage multiple nodes, compare configuration versions, approve canary releases and roll back failed deployments.
+
+See the [acl_master documentation index](app/master/doc/README_EN.md) for installation instructions, command examples, resource settings and the management API reference.
+
 **Six Service Templates**
 
 - **Process Service Model**  

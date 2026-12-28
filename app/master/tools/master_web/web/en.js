@@ -1,6 +1,21 @@
 'use strict';
 // UI strings are keyed by the original Chinese text. External data stays untouched.
 const english={
+ "在线帮助": "Online help",
+ "本地文档": "Local documentation",
+ "文档索引": "Documentation index",
+ "Web 管理指南": "Web console guide",
+ "命令行指南": "Command-line guide",
+ "资源管理指南": "Resource management",
+ "资源限制参考": "Resource limits",
+ "管理接口协议": "Management API",
+ "本页目录": "On this page",
+ "返回顶部": "Back to top",
+ "正在读取帮助文档…": "Loading documentation…",
+ "未找到对应语言的文档，已显示可用版本。": "This translation is unavailable. Showing the available edition.",
+ "无法读取帮助文档，请检查控制台的 web_doc_root、文档文件和读取权限。": "Cannot read documentation. Check web_doc_root, the files and read permissions on the console host.",
+ "当前版本未包含该章节。": "This section is missing from the current edition.",
+ "文档渲染组件未加载，请检查静态文件。": "The document renderer is missing. Check the static files.",
  "自定义安装请核对主进程 PID，再向该 acl_master 发送 SIGHUP。": "For a custom installation, verify the master PID and send SIGHUP to that acl_master process.",
  "重新检测": "Check again",
  "指标导出已开启，暂无采样数据": "Export is enabled, but there are no samples yet",

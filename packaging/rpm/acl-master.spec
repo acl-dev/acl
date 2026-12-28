@@ -1,4 +1,4 @@
-%define release_id 11
+%define release_id 12
 
 Summary: acl master framework
 Name:           acl-master
@@ -83,6 +83,7 @@ fi
 %files
 %defattr(-,root,root)
 /opt/soft/acl-master/bin/master_ctl
+/opt/soft/acl-master/doc
 /opt/soft/acl-master/conf/main.cf.default
 %ghost %config(noreplace) /opt/soft/acl-master/conf/main.cf
 %config(noreplace) /opt/soft/acl-master/conf/main.cf.cn
@@ -105,6 +106,9 @@ fi
 %endif
 
 %changelog
+* Mon Dec 28 2026 ACL maintainers 3.5.5-12
+- Include Chinese and English Markdown manuals and indexes.
+
 * Mon Dec 28 2026 ACL maintainers 3.5.5-11
 - Enable Prometheus metrics on new installations and preserve existing main.cf.
 

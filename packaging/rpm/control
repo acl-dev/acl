@@ -9,10 +9,17 @@ function pack() {
     PKG_VERSION=$(grep '^Version:' ${PKG_NAME}.spec | awk '{print $2}')
     cd ../..
     PROJECT_NAME="${PKG_NAME}-${PKG_VERSION}"
-    git archive --format=tar --prefix=$PROJECT_NAME/ HEAD | (tar xpf -)
-    # Keep the install scripts in sync with the spec used by rpmbuild.
+    local paths=(.)
+    if [ "$PKG_NAME" = acl-master ]; then
+        paths+=(':(exclude)app/master/doc/*.md')
+    fi
+    git archive --format=tar --prefix="$PROJECT_NAME/" HEAD "${paths[@]}" |
+        tar xpf -
+    # Use the same install scripts and current manuals as DEB and macOS.
     if [ "$PKG_NAME" = acl-master ]; then
         cp packaging/{stage-master,master-init}.sh "$PROJECT_NAME/packaging/"
+        mkdir -p "$PROJECT_NAME/app/master/doc"
+        cp app/master/doc/*.md "$PROJECT_NAME/app/master/doc/"
     fi
     tar zcpf ${PROJECT_NAME}.tar.gz ${PROJECT_NAME}
     /bin/mv -f ${PROJECT_NAME}.tar.gz packaging/rpm
