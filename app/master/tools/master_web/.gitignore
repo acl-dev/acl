@@ -1,5 +1,4 @@
 /master_web
-/web_assets.h
 /*.o
 /*.access
 /*.access.audit*

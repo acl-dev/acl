@@ -10,7 +10,6 @@ URL:            https://github.com/acl-dev/
 Packager:       Zhang Qiang <155281969@qq.com>, Wang Haibin <634648088@qq.com>
 BuildRoot:      %{_tmppath}/%{name}-%{version}-root
 Source:         http://example.com/%{name}-%{version}.tar.gz
-BuildRequires:    python3
 Requires(post):   /sbin/ldconfig
 Requires(postun): /sbin/ldconfig
 
@@ -87,6 +86,7 @@ fi
 /opt/soft/acl-master/libexec/master_ctld
 /opt/soft/acl-master/libexec/master_monitor
 /opt/soft/acl-master/sbin
+/opt/soft/acl-master/conf/web
 /opt/soft/acl-master/sh
 /opt/soft/acl-master/var
 /etc/init.d/acl-master

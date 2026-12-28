@@ -17,17 +17,21 @@ bool movable(const admin::Deployment& policy, const Strings& files,
 	return found;
 }
 
+#include "live_config.h"
+
 // Keep the original group_list data array intact for older clients.
 void memberships(acl::json& out, const Access& a, const string& node,
 	const admin::Deployment& policy, acl::json& state, bool online)
 {
-	Strings files, active;
+	Strings files, active, base;
 	if (admin::config_map(a, node, files, policy) != 200)
 		return;
 	json_node* list = rows(state);
 	for (auto* v = list->first_child(); v; v = list->next_child())
-		if (field(*v, "kind") == "service")
+		if (field(*v, "kind") == "service") {
 			active[field(*v, "conf")] = field(*v, "group");
+			base[field(*v, "conf")] = field(*v, "base_fields");
+		}
 
 	json_node& members = out.create_array();
 	for (const auto& file : files) {
@@ -40,11 +44,20 @@ void memberships(acl::json& out, const Access& a, const string& node,
 			continue;
 		string id = values.values["master_resource_group"];
 		bool can = online && movable(policy, files, path);
+		string scope = values.values["master_resource_scope"];
+		bool process = Parameters::lower(scope) == "process";
+		string disk = quota_text(values);
+		Parameters loaded;
+		loaded.parse(base[path]);
+		bool pending = disk != quota_text(loaded);
 		json_node& row = out.create_node();
 		row.add_text("id", file.first.c_str())
 			.add_text("path", path.c_str())
 			.add_text("revision", doc.rev.c_str())
 			.add_text("configured_group", id.c_str())
+			.add_number("process_scope", process ? 1 : 0)
+			.add_text("quota_fields", disk.c_str())
+			.add_number("quota_pending", pending ? 1 : 0)
 			.add_text("active_group", active[path].c_str())
 			.add_number("pending", id != active[path] ? 1 : 0)
 			.add_number("can_move", can ? 1 : 0);

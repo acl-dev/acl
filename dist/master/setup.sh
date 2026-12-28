@@ -188,6 +188,10 @@ copy_all_file()
 	test -d sbin/$RPATH && {
 		copy_file a+x,go+rx sbin/$RPATH $SBIN_PATH
 	}
+	test -d web && {
+		create_path $CONF_PATH/web
+		copy_file a-x,go-w,a+r web $CONF_PATH/web
+	}
 	test -d libexec/$RPATH && {
 		copy_file a+x,go+rx libexec/$RPATH $LIBEXEC_PATH
 	}

@@ -29,7 +29,13 @@ fi
 mkdir -p "$services"
 mkdir -p "$root/sbin" "$root/conf" "$root/var/log" "$root/var/pid"
 tmp=$(mktemp -d "$root/.web.XXXXXXXX")
-trap 'rm -f "$tmp/master_web" "$tmp/master_web.cf"; rmdir "$tmp"' EXIT
+trap 'rm -f "$tmp/master_web" "$tmp/master_web.cf" "$tmp"/asset; rmdir "$tmp"' EXIT
+mkdir -p "$root/conf/web"
+chmod 755 "$root/conf/web"
+for file in index.html logo.svg style.css app.js en.js; do
+    install -m 644 "web/$file" "$tmp/asset"
+    mv -f "$tmp/asset" "$root/conf/web/$file"
+done
 install -m 755 master_web "$tmp/master_web"
 mv -f "$tmp/master_web" "$root/sbin/master_web"
 if [ ! -e "$cfg" ]; then

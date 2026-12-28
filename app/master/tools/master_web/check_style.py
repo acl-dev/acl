@@ -1,4 +1,4 @@
-"""Check C++ sources. By default scan master_web and its generated assets."""
+"""Check C++ sources. By default scan master_web."""
 from pathlib import Path
 import re
 import sys

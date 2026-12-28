@@ -1,6 +1,24 @@
 'use strict';
 // UI strings are keyed by the original Chinese text. External data stays untouched.
 const english={
+ "参数": "Parameter",
+ "资源额度待生效": "Pending quotas",
+ "当前服务已有其他配置变更，请先保存或撤销，再在线应用资源额度。": "Save or discard unrelated edits before applying quotas live.",
+ "已生效": "Applied",
+ "策略覆盖": "Policy override",
+ "受上级限制": "Limited by parent",
+ "层级有效上限": "Effective ceiling",
+ "本层运行上限": "Current local limit",
+ "配置值": "Saved value",
+ "上级额度由下属服务和进程共享。实际可用量还取决于其他成员的用量。": "Parent quotas are shared. Available capacity also depends on usage by other members.",
+ "保存并立即生效": "Save & apply now",
+ "保存并重启": "Save & restart",
+ "资源配置预检查": "Resource configuration preflight",
+ "预检查通过。将更新服务、资源组归属和所有 worker 的基础额度，不重启进程。": "Preflight passed. Apply the saved group and service and worker limits without restarting processes.",
+ "迁移后已有内存可能仍计入原组，直到释放。": "Existing memory may be charged to the old group until released.",
+ "基础额度、告警和所属组可在线更新。OOM 分数调整需重启服务。": "Apply base limits, alerts and group changes live. OOM score changes require a service restart.",
+ "OOM 分数调整需重启，请选择仅保存或保存并重启。": "OOM score changes require a restart. Save only or save and restart.",
+ "仅写入配置文件，不改变运行额度。": "Only update the file. Running limits will stay unchanged.",
  "主配置目录": "Main configuration directory",
  "当前节点加载 main.cf 主配置文件的目录。": "Directory from which this node loads main.cf.",
  "实际所属组": "Active group",
@@ -1149,6 +1167,8 @@ const english={
 
 // Only translate messages returned by the management API.
 const serverMessages={
+ "仅可在线修改已加载且无需审批的本机服务": "Only eligible loaded local services without approval can be changed live.",
+ "已保存并立即生效，已有额度策略仍优先": "Saved and applied. Existing overrides still take precedence.",
  "服务不可迁移或重复选择": "This service cannot be moved or was selected twice.",
  "仅可迁移已加载且无需审批或自定义发布的本机服务": "Only loaded local services without approval or custom deployment rules can move.",
  " 到 ": " to ",

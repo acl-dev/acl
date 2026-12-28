@@ -28,6 +28,7 @@ bool fits(const string &dir, const string &key, long long amount)
 struct Child {
 	ACL_MASTER_PROC *proc;
 	string from, to;
+	long long rss, count;
 	bool moved;
 	explicit Child(ACL_MASTER_PROC *p) : proc(p), moved(false) {}
 };
@@ -130,6 +131,8 @@ struct Migration {
 			return false;
 		if ((!old || old->leaf.empty()) && !no_children(base + "/task"))
 			return false;
+		c.rss = rss * 1024;
+		c.count = n;
 		threads += n;
 		memory += rss * 1024;
 		children.push_back(c);
@@ -174,10 +177,12 @@ struct Migration {
 		return std::find(dirs.begin(), dirs.end(), dir) != dirs.end();
 	}
 
-	bool build(const string &name)
+	bool build(const string &name, const ACL_MASTER_RESOURCE *base = NULL)
 	{
-		next = old ? new ACL_MASTER_RESOURCE(*old)
-			   : new ACL_MASTER_RESOURCE();
+		if (!base)
+			base = old;
+		next = base ? new ACL_MASTER_RESOURCE(*base)
+			    : new ACL_MASTER_RESOURCE();
 		next->refs = 1;
 		next->name = name;
 		next->leaf.clear();
@@ -215,11 +220,10 @@ struct Migration {
 				c.to = next->leaf;
 				continue;
 			}
-			ResourceLimits *live = master_live_limits(c.from);
-			if (!live)
-				return false;
 			ACL_MASTER_RESOURCE worker(*next);
-			worker.worker_limits = live->effective;
+			string key = "pid:" + decimal(c.proc->pid);
+			if (!master_policy_compose(key, worker.worker_limits))
+				return false;
 			string path;
 			if (!create_worker(worker, path))
 				return false;
@@ -228,7 +232,11 @@ struct Migration {
 			policy.pid = c.proc->pid;
 			master_monitor_attach(path, policy, next->worker_limits,
 				config_generation);
-			master_live_limits(path)->effective = live->effective;
+			master_live_limits(path)->effective =
+				worker.worker_limits;
+			if (!fits(path, "memory", c.rss)
+				|| !fits(path, "pids", c.count))
+				return false;
 		}
 		return true;
 	}
@@ -270,12 +278,10 @@ struct Migration {
 		master_policy_move(s->conf, next->leaf);
 		for (auto &c : children) {
 			if (next->per_worker()) {
-				ResourceTarget &t = workers.at(c.proc->pid);
-				t.path = c.to;
-				t.group = next->name;
-				t.group_path = next->alerts.group_path;
-				retire_worker(c.from);
+				master_worker_started(next, c.to, c.proc->pid);
 			}
+			if (old && old->per_worker())
+				retire_worker(c.from);
 			c.proc->resource = master_resource_retain(next);
 			master_resource_release(old);
 		}

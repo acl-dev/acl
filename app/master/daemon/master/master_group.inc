@@ -377,6 +377,11 @@ int change_group(
 	Settings previous;
 	ResourceTarget target;
 	target.path = dir;
+	if (cmd == "resource_config_check") {
+		Changes plan;
+		msg = "controller unavailable or unsafe group quota";
+		return !live || plan_live(dir, effective, plan) ? 200 : 409;
+	}
 	if (live) {
 		previous = live->effective;
 		Settings next = effective;

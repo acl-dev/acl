@@ -85,13 +85,10 @@ set(output_path ${CMAKE_CURRENT_BINARY_DIR})
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${output_path})
 link_directories(${output_path})
 
-find_program(PYTHON_EXECUTABLE python3 REQUIRED)
-set(bundle ${CMAKE_CURRENT_BINARY_DIR}/web_assets.h)
-add_custom_command(OUTPUT ${bundle}
-    COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/embed.py ${bundle}
-    DEPENDS embed.py web/index.html web/style.css web/app.js VERBATIM)
-include_directories(${CMAKE_CURRENT_BINARY_DIR})
-add_executable(master_web ${bundle} ${src_files})
+foreach(asset index.html logo.svg style.css app.js en.js)
+    configure_file(web/${asset} web/${asset} COPYONLY)
+endforeach()
+add_executable(master_web ${src_files})
 target_link_libraries(master_web ${lib_all})
 
 ###############################################################################

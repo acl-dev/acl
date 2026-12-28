@@ -193,6 +193,8 @@ static bool topology_cmd(const char *cmd)
 {
 	return !strcmp(cmd, "resource_group_move") || !strcmp(cmd, "resource_service_batch")
 		|| !strcmp(cmd, "resource_group_create") ||
+		!strcmp(cmd, "resource_config_check") ||
+		!strcmp(cmd, "resource_config_apply") ||
 		!strcmp(cmd, "resource_group_update") ||
 		!strcmp(cmd, "resource_group_delete") ||
 		!strcmp(cmd, "resource_service_move") ||
@@ -671,6 +673,8 @@ static bool do_help(const std::vector<acl::string>&, const char*, const char*)
 	println("resource_group_move", "GROUP parent=NAME|- [check=1]");
 	println("resource_service_batch", "GROUP|- /service1.cf /service2.cf ... [check=1]");
 	println("resource_group_create", "GROUP [parent=NAME] [cpu_percent=N memory_max=SIZE ...]");
+	println("resource_config_check", "TARGET [key=value ...]");
+	println("resource_config_apply", "TARGET [key=value ...]");
 	println("resource_group_update", "GROUP key=value ...");
 	println("resource_group_delete", "GROUP");
 	println("resource_migrate_check", "/service.cf group=NAME|-");
@@ -742,6 +746,8 @@ static struct {
 	{ "resource_group_move", '\0', false, do_resource_change },
 	{ "resource_service_batch", '\0', false, do_resource_change },
 	{ "resource_group_create", '\0', false, do_resource_change },
+	{ "resource_config_check", '\0', false, do_resource_change },
+	{ "resource_config_apply", '\0', false, do_resource_change },
 	{ "resource_group_update", '\0', false, do_resource_change },
 	{ "resource_group_delete", '\0', false, do_resource_change },
 	{ "resource_service_move", '\0', false, do_resource_change },
@@ -837,6 +843,8 @@ static void usage(const char* procname)
 		" resource_service_batch GROUP|- /service1.cf /service2.cf ... [check=1]\r\n"
 		" resource_audit tx:TRANSACTION\r\n"
 		" resource_group_create GROUP [parent=NAME] [cpu_percent=N memory_max=SIZE ...]\r\n"
+		" resource_config_check TARGET [key=value ...]\r\n"
+		" resource_config_apply TARGET [key=value ...]\r\n"
 		" resource_group_update GROUP key=value ... | resource_group_delete GROUP\r\n"
 		" resource_migrate_check /service.cf group=NAME|- | resource_service_move /service.cf group=NAME|-\r\n"
 		" resource_set TARGET key=value ... [mode=temporary|permanent|timed] [ttl=seconds] [reason=text]\r\n"

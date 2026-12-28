@@ -157,7 +157,8 @@ async function refresh(){
    }));
   }else await Promise.all(Object.entries(items).map(async([key,cmd])=>{
    try{const r=await request(cmd,{},host);if(key==='groups'){
-    next.online=r.online===1;next.batch=next.online&&r.batch===1;
+    next.liveConfig=r.live_config===1;next.noDirectory=!!r.no_directory;
+    next.online=r.online===1&&!next.noDirectory;next.batch=next.online&&r.batch===1;
     next.members=new Map((r.members||[]).map(m=>[m.path,m]));
    }next[key]=cmd==='metrics'?r:r.data||[]}
    catch(e){
@@ -301,7 +302,7 @@ function serviceTable(overview){
  const rows=(overview?list.slice(0,8):list).map(s=>{
   const member=!overview&&data.members?.get(s.conf);
   const r=s.resource||{},ops=[action(tr('详情'),'detail',s)];
-  if(member)ops.push(applyButton(member));
+  if(member&&!data.liveConfig)ops.push(applyButton(member));
   if(!overview)ops.push(resourceActions(s.resource||{kind:'service',conf:s.conf}));
   if(!overview&&role('operator')){
    if(!s.stopped)ops.push(action(tr('重启'),'restart',s));
@@ -342,7 +343,9 @@ const canConfigure=()=>role('admin')&&user.nodes==='*'&&user.groups==='*';
 function resourceActions(r){
  const config=canConfigure()&&r.kind==='service'?action(tr('资源设置'),'quota',r):'';
  const live=canEdit()&&r.state==='active'?action(tr('在线调额'),'edit',r):'';
- return config+live;
+ const pending=r.kind==='service'?quotaApplyAction(data.members?.get(r.conf)):'';
+ const group=r.kind==='group'&&data.online&&data.groups?.find(g=>g.id===r.group);
+ return config+(group?action(tr('资源设置'),'edit-group',group):'')+pending+live;
 }
 function foldedResources(){
  if(keyword)return searchFolds;
@@ -394,7 +397,7 @@ function resources(){
   const actions=action(tr('详情'),'resource',r)+resourceActions(r);
   const label=cell(title(r),r.kind==='group'?r.group_path:r.conf,r.pid?'process':r.kind==='group'?'stack':'server');
   return [tree?`<div class="tree-row" style="padding-left:${depth*16}px">${toggle}${label}</div>`:label,
-   esc(labels[r.kind]),status(labels[r.state]||r.state,r.state==='active'?'':'grey'),fmt(r.proc_total),
+   esc(labels[r.kind]),status(labels[r.state]||r.state,r.state==='active'?'':'grey')+quotaStatus(r),fmt(r.proc_total),
    usage(r.cpu_usage_percent,r.cpu_limit_percent),usage(r.memory_current,r.memory_max,true),
    fmt(r.tasks_current)+' / '+fmt(r.tasks_max),fmt(r.oom_kill),actions];
  });
@@ -868,7 +871,7 @@ function detailSchema(kind){
 }
 function detailFields(row,kind='resource'){
  const [definitions,format]=detailSchema(kind);
- const items=Object.entries(row).filter(([k,v])=>v!=null&&(kind==='config'||v!=='')&&typeof v!=='object'&&
+ const items=Object.entries(row).filter(([k,v])=>k!=='base_fields'&&v!=null&&(kind==='config'||v!=='')&&typeof v!=='object'&&
   (kind!=='service'||!['managed','stopped','is_self','env','notify_addr','notify_recipients'].includes(k)));
  return `<dl class="stat-fields" data-detail="${kind}">`+items.map(([key,value])=>{
   const [label,,unit]=Object.hasOwn(definitions,key)?definitions[key]:[key];
@@ -901,7 +904,7 @@ async function resourceDetails(s){
   if(!$('dialog').open||epoch!==generation)return;
   const r=result.data?.find(v=>identity(v)===id);
   if(!r)throw Error(tr('资源已退出'));
-  modal(tr('资源详情 · ')+title(r),`<p class="sub">${esc(id)}</p>`+detailFields(r)+`<div class="actions">${resourceActions(r)}${canEdit()&&r.state==='active'?action(tr('恢复额度'),'reset',r):''}</div>`);
+  modal(tr('资源详情 · ')+title(r),`<p class="sub">${esc(id)}</p>`+quotaStatus(r)+comparisonTable(r)+detailFields(r)+`<div class="actions">${resourceActions(r)}${canEdit()&&r.state==='active'?action(tr('恢复额度'),'reset',r):''}</div>`);
  }catch(e){if($('dialog').open&&epoch===generation)modal(tr('资源详情'),empty(e.message))}
 }
 
@@ -1001,6 +1004,7 @@ document.addEventListener('click',e=>{
  case 'detail':serviceDetails(r);break;
  case 'resource':resourceDetails(r);break;
  case 'quota':openQuota(r);break;
+ case 'apply-quota':applyQuota(r);break;
  case 'new-group':case 'edit-group':groupForm(r);break;
  case 'delete-group':groupDelete(r);break;
  case 'apply-groups':applyGroups();break;
@@ -1149,7 +1153,7 @@ async function adminWrite(cmd,payload){
   }
  }catch(e){
   if($('admin-error'))$('admin-error').textContent=e.message;
-  if(cmd==='config_publish'&&(!e.status||[424,503,502].includes(e.status))){
+  if(['config_publish','resource_config_apply'].includes(cmd)&&(!e.status||[424,503,502].includes(e.status))){
    modal(tr('请核对发布结果'), '<p>'+esc(e.message)+`</p><p class="sub">${tr("请重新读取最新配置和服务状态，避免重复提交。")}</p><button data-action="close">${tr("关闭")}</button>`);
   }
  }finally{writing=false;buttons.forEach(b=>b.disabled=false)}
@@ -1201,14 +1205,15 @@ function membershipText(m){
  if(!m)return '';
  const configured=esc(groupName(m.configured_group)),active=esc(groupName(m.active_group));
  return `<div class="membership-state"><span>${tr('实际所属组')} · <b>${active}</b></span>
-  <span>${tr('配置所属组')} · ${configured} ${m.pending?status(tr('待生效'),'gold'):''}</span></div>`;
+  <span>${tr('配置所属组')} · ${configured} ${m.pending?status(tr('待生效'),'gold'):''}</span>${data.liveConfig&&m.quota_pending?status(tr('资源额度待生效'),'gold'):''}</div>`;
 }
 function applyButton(m){
+ if(data.liveConfig)return quotaApplyAction(m);
  return m?.can_move&&m.pending?action(tr('立即生效'),'apply-member',m):'';
 }
 async function applyMembership(m){
- const epoch=generation;
  modal(tr('立即生效'),empty(tr('读取服务配置…'),'refresh'));
+ const epoch=generation;
  try{
   const doc=await request('config_read',{id:m.id});
   if(epoch!==generation||!$('dialog').open)return;
@@ -1790,33 +1795,142 @@ function quotaModel(text){
  }
  return {group,sections,value,update,score:values.has('oom_score_adj')?'oom_score_adj':'master_oom_score_adj'};
 }
+const liveColumns=[
+ ['cpu_percent','cpu_limit_percent',v=>fmt(v,'%')],
+ ['memory_max','memory_max',bytes],
+ ['tasks_max','tasks_max',v=>fmt(v)]
+];
+function inherited(r,key){
+ let limit=r[key],source='';
+ const parents=(r.group_path||'').split('/');
+ if(r.kind==='group')parents.pop();
+ const list=data.resources||[];
+ const ancestors=parents.filter(Boolean).map(id=>list.find(p=>p.kind==='group'&&p.group===id));
+ if(r.kind==='worker')ancestors.push(list.find(p=>p.kind==='service'&&p.conf===r.conf));
+ for(const p of ancestors){
+  if(typeof p?.[key]==='number'&&(typeof limit!=='number'||p[key]<limit)){
+   limit=p[key];source=p.kind==='service'?name(p.conf):p.group;
+  }
+ }
+ return {limit,source};
+}
+function quotaStatus(r){
+ const m=r.kind==='service'&&data.members?.get(r.conf);
+ const upper=r.state==='active'&&liveColumns.some(([,k])=>inherited(r,k).source);
+ const pending=m&&((data.liveConfig&&m.quota_pending)||m.pending);
+ const parts=[];
+ if(pending)parts.push(status(tr('待生效'),'gold'));
+ if(r.override_mode)parts.push(status(tr('策略覆盖'),'gold'));
+ if(upper)parts.push(status(tr('受上级限制'),'grey'));
+ if(!parts.length&&m&&data.liveConfig&&r.state==='active')parts.push(status(tr('已生效')));
+ return parts.length?'<div class="quota-flags">'+parts.join('')+'</div>':'';
+}
+function comparisonTable(r){
+ if(!r)return '';
+ const m=data.members?.get(r.conf);
+ const g=r.kind==='group'&&data.groups?.find(x=>x.id===r.group);
+ const config=g?g.content:m?.quota_fields;
+ const prefix=g?'resource_':m?.process_scope?(r.kind==='worker'?'master_':'none_'):
+  r.kind==='worker'?'master_worker_':'master_';
+ const settings=new Map();
+ for(const line of (config||'').split('\n')){
+  const match=line.match(/^\s*([\w]+)\s*=\s*([^#]+)/);
+  if(match)settings.set(match[1].toLowerCase(),match[2].trim());
+ }
+ const rows=liveColumns.map(([key,k,format])=>{
+  const {limit,source}=inherited(r,k);
+  const value=settings.get(prefix+key);
+  const saved=config==null?'—':value?esc(value)+(key==='cpu_percent'?'%':''):tr('不限');
+  return [esc(quotaFields[key][0]),saved,format(r[k]),format(limit)+(source?' · '+esc(source):'')];
+ });
+ return '<div class="quota-compare">'+table([tr('参数'),tr('配置值'),tr('本层运行上限'),tr('层级有效上限')],rows)+
+  '<p class="sub">'+tr('上级额度由下属服务和进程共享。实际可用量还取决于其他成员的用量。')+'</p></div>';
+}
+function quotaApplyAction(m){
+ return data.liveConfig&&m?.can_move&&(m.quota_pending||m.pending)?action(tr('立即生效'),'apply-quota',m):'';
+}
+async function applyQuota(m){
+ modal(tr('立即生效'),empty(tr('读取服务配置…'),'refresh'));
+ const epoch=generation;
+ try{
+  const doc=await request('config_read',{id:m.id});
+  if(epoch!==generation||!$('dialog').open)return;
+  if(doc.revision!==m.revision||doc.remote||doc.approval)throw Error(tr('文件已更新，请重新打开'));
+  await previewQuota(m,doc,doc.content,$('dialog-body'));
+ }catch(err){if(epoch===generation&&$('dialog').open)modal(tr('立即生效'),empty(err.message))}
+}
+async function previewQuota(file,doc,content,origin){
+ const payload={id:file.id,revision:doc.revision,content};
+ const epoch=generation;
+ await request('resource_config_check',payload);
+ if(epoch!==generation||!origin.isConnected||!$('dialog').open)return;
+ const same=content===doc.content;
+ const label=same?tr('立即生效'):tr('保存并立即生效');
+ const r=data.resources?.find(v=>v.kind==='service'&&v.conf===file.path);
+ modal(label+' · '+file.id,`<p class="sub">${esc(file.path)}</p>
+  ${same?comparisonTable(r):diffText(doc.content,content)}
+  <p>${tr('预检查通过。将更新服务、资源组归属和所有 worker 的基础额度，不重启进程。')}</p>
+  <p class="sub">${tr('已有动态额度覆盖优先于配置。')}${tr('迁移后已有内存可能仍计入原组，直到释放。')}</p>
+  <div class="alert-text" id="admin-error"></div>
+  <div class="actions file-actions"><button data-action="close">${tr('取消')}</button>
+  <button class="primary" id="apply-config">${label}</button></div>`);
+ $('apply-config').onclick=()=>adminWrite('resource_config_apply',payload);
+}
 function quotaForm(file,doc,draft){
  const model=quotaModel(draft);
  const {input,sections}=quotaControls(model);
+ const m=membership(file);
+ const live=data.liveConfig&&m?.can_move&&!doc.remote&&!doc.approval&&!model.group;
+ const current=data.resources?.find(r=>r.kind==='service'&&r.conf===file.path);
+ const restart=doc.publish===1&&!doc.approval;
+ const tip=live?tr('基础额度、告警和所属组可在线更新。OOM 分数调整需重启服务。'):
+  doc.approval?tr('此文件需要其他账号审批，请加入发布单。'):
+  doc.publish===2?tr('发布时将执行节点发布程序。'):tr('此文件仅支持保存，之后需按服务要求重启或重载。');
  modal(tr('资源设置 · ')+file.id,`<form id="quota-settings">
   <p class="sub">${esc(node)} / ${esc(file.path)}</p>
+  ${live?comparisonTable(current):''}
   <p>${tr("100% 表示一个 CPU 核心。内存可填 256M、1G 等，纯数字为字节。清空已有值会删除对应配置。")}</p>
   ${model.group?'':`<div class="grid">${input('master_resource_group',[tr('所属资源组'),tr('已存在的资源组名')])}${input(model.score,[tr('OOM 分数调整'),tr('-1000 至 1000')])}</div>`}
   ${sections}
-  <p class="sub">${doc.publish===1?tr('发布并重启后生效，可能短暂中断服务。'):doc.publish===2?tr('发布时将执行节点发布程序。'):membership(file)?.can_move?tr('资源组可在线迁移，其他参数需另行生效。'):tr('此文件仅支持保存，之后需按服务要求重启或重载。')}${tr("已有动态额度覆盖优先于配置。")}</p>
+  <p class="sub">${tip}${tr("已有动态额度覆盖优先于配置。")}</p>
   <div class="alert-text" role="alert" id="quota-error"></div>
   <div class="actions file-actions"><button type="button" data-action="close">${tr("取消")}</button>
-  <button class="primary" type="submit">${tr("校验并预览差异")}</button></div></form>`);
+  ${live?`<button type="button" id="quota-save">${tr('仅保存')}</button>`:''}
+  ${restart?`<button type="button" id="quota-restart" class="danger">${tr('保存并重启')}</button>`:''}
+  <button class="primary" type="submit">${live?tr('保存并立即生效'):tr('校验并预览差异')}</button></div></form>`);
  const form=$('quota-settings');
- form.onsubmit=async e=>{
-  e.preventDefault();
-  const button=form.querySelector('[type=submit]');
-  button.disabled=true;
+ async function submit(mode){
+  const entries=new FormData(form);
+  const buttons=[...form.querySelectorAll('.actions button')];
+  buttons.forEach(b=>b.disabled=true);
   try{
-   const content=model.update(new FormData(form));
-   if(content===doc.content&&(!online||id===m.active_group))throw Error(tr('资源配置没有变化'));
-   await request('config_validate',{id:file.id,revision:doc.revision,content});
-   if(form.isConnected&&$('dialog').open)fileEditor(file,doc,content);
+   const content=model.update(entries);
+   if(content===doc.content&&!(mode==='live'&&(m.quota_pending||m.pending)))throw Error(tr('资源配置没有变化'));
+   if(mode==='live'){
+    if(draft!==doc.content&&content!==quotaModel(doc.content).update(entries))
+     throw Error(tr('当前服务已有其他配置变更，请先保存或撤销，再在线应用资源额度。'));
+    if(entries.get(model.score).trim()!==quotaModel(doc.content).value(model.score))
+     throw Error(tr('OOM 分数调整需重启，请选择仅保存或保存并重启。'));
+    return await previewQuota(file,doc,content,form);
+   }
+   const payload={id:file.id,revision:doc.revision,content};
+   await request('config_validate',payload);
+   if(!form.isConnected||!$('dialog').open)return;
+   if(mode==='editor')return fileEditor(file,doc,content);
+   const reboot=mode==='restart',label=reboot?tr('保存并重启'):tr('仅保存');
+   modal(label+' · '+file.id,diffText(doc.content,content)+
+    `<p class="sub">${reboot?tr('发布并重启后生效，可能短暂中断服务。'):tr('仅写入配置文件，不改变运行额度。')}</p>
+     <div class="alert-text" id="admin-error"></div>
+     <div class="actions"><button data-action="close">${tr('取消')}</button>
+     <button id="confirm-quota" class="${reboot?'danger':'primary'}">${label}</button></div>`);
+   $('confirm-quota').onclick=()=>adminWrite(reboot?'config_publish':'config_save',payload);
   }catch(err){if(form.isConnected)$('quota-error').textContent=err.message}
-  finally{button.disabled=false}
- };
+  finally{buttons.forEach(b=>b.disabled=false)}
+ }
+ form.onsubmit=e=>{e.preventDefault();submit(live?'live':'editor')};
+ if(live)$('quota-save').onclick=()=>submit('save');
+ if(restart)$('quota-restart').onclick=()=>submit('restart');
 }
-
 function quotaField(key,label,field,id='quota-'+key){
  return `<div class="quota-field">
   <div><label for="${id}" title="${key}">${esc(label)}</label>
@@ -1951,7 +2065,7 @@ function migrationPicker(r,paths){
 }
 
 function groupTable(){
- if(!data.groups)return empty(tr('资源组目录不可用，请检查节点的 groups 配置'));
+ if(!data.groups||data.noDirectory)return empty(tr('资源组目录不可用，请检查节点的 groups 配置'));
  const groups=[...data.groups].sort((a,b)=>a.lineage.localeCompare(b.lineage));
  const live=data.resources||[],running=new Map(live.filter(r=>r.kind==='group').map(r=>[r.group,r]));
  const byName=new Map(groups.map(g=>[g.id,g]));
@@ -2040,10 +2154,11 @@ function groupForm(g){
   <div class="grid">${quotaField('resource_group',tr('组名'),`<input id="quota-resource_group" name="id" required maxlength="128" value="${esc(g.id||'')}" ${editing?'readonly':''} placeholder="${tr("例如 mail")}">`)}
   ${quotaField('resource_parent',tr('父组'),`<select id="quota-resource_parent" name="resource_parent" ${editing&&data.online?'disabled':''}><option value="">${tr("无（顶层）")}</option>${groupOptions(g.parent,g.id)}</select>`)}</div>
   <p class="sub">${tr("父组额度由所有子组和直属服务共享。100% 为一个 CPU 核心，内存可填 256M 或 1G。留空表示不设置该项。")}</p>
+  ${editing?comparisonTable(data.resources?.find(v=>v.kind==='group'&&v.group===g.id)):''}
   ${quotaControls(model).sections}
   <div class="alert-text" role="alert" id="admin-error"></div>
   <div class="actions file-actions"><button type="button" data-action="close">${tr("取消")}</button>
-   <button class="primary" type="submit">${data.online?tr('保存并在线生效'):tr('保存组配置')}</button></div></form>`);
+   <button class="primary" type="submit">${data.online?tr('保存并立即生效'):tr('保存组配置')}</button></div></form>`);
  $('quota-settings').onsubmit=e=>{
   e.preventDefault();
   try{
@@ -2185,7 +2300,7 @@ function localizeLabels(){
   groups:[tr('资源组管理'),'stack'],policies:[tr('额度策略'),'tune'],alerts:[tr('告警事件'),'alarm',tr('监控与审计')],metrics:['Prometheus','pulse'],
   audit:[tr('操作审计'),'audit'],nodes:[tr('节点管理'),'node',tr('系统')],config:[tr('主配置'),'config'],files:[tr('配置管理'),'tune'],accounts:[tr('用户与权限'),'process'],releases:[tr('发布中心'),'stack']
  };
- labels={resource_group_move:tr('整组迁移'),resource_service_batch:tr('批量迁移'),migration_recovery:tr('迁移恢复'),group_tree_move:tr('整组迁移'),group_batch_move:tr('批量迁移'),config_publish:tr('发布配置'),config_validate:tr('参数校验'),config_restore:tr('回滚配置'),config_save:tr('保存配置'),config_backup:tr('手动备份'),user_create:tr('新建用户'),user_update:tr('修改权限'),user_rotate:tr('轮换令牌'),user_delete:tr('删除用户'),group:tr('资源组'),service:tr('服务'),worker:'Worker',permanent:tr('永久'),temporary:tr('临时'),timed:tr('限时'),all:tr('全部'),high:tr('超限'),recovered:tr('已恢复'),oom:'OOM',cpu:'CPU',memory:tr('内存'),tasks:tr('任务数'),start:tr('启动'),stop:tr('停止'),reload:tr('重载'),restart:tr('重启'),signal:tr('发送信号'),kill:tr('强制停止'),set:tr('调整额度'),reset:tr('恢复额度'),expire:tr('到期恢复'),resource_set:tr('调整额度'),resource_reset:tr('恢复额度'),active:tr('已绑定'),unmanaged:tr('未纳管'),inactive:tr('空闲'),unavailable:tr('不可用')};
+ labels={resource_config_apply:tr('保存并立即生效'),resource_config_check:tr('资源配置预检查'),resource_group_move:tr('整组迁移'),resource_service_batch:tr('批量迁移'),migration_recovery:tr('迁移恢复'),group_tree_move:tr('整组迁移'),group_batch_move:tr('批量迁移'),config_publish:tr('发布配置'),config_validate:tr('参数校验'),config_restore:tr('回滚配置'),config_save:tr('保存配置'),config_backup:tr('手动备份'),user_create:tr('新建用户'),user_update:tr('修改权限'),user_rotate:tr('轮换令牌'),user_delete:tr('删除用户'),group:tr('资源组'),service:tr('服务'),worker:'Worker',permanent:tr('永久'),temporary:tr('临时'),timed:tr('限时'),all:tr('全部'),high:tr('超限'),recovered:tr('已恢复'),oom:'OOM',cpu:'CPU',memory:tr('内存'),tasks:tr('任务数'),start:tr('启动'),stop:tr('停止'),reload:tr('重载'),restart:tr('重启'),signal:tr('发送信号'),kill:tr('强制停止'),set:tr('调整额度'),reset:tr('恢复额度'),expire:tr('到期恢复'),resource_set:tr('调整额度'),resource_reset:tr('恢复额度'),active:tr('已绑定'),unmanaged:tr('未纳管'),inactive:tr('空闲'),unavailable:tr('不可用')};
  recordFields=recordDefinitions();
  overviewFields=overviewDefinitions();
  for(const prefix of ['resource_group_','group_','group_live_']){
@@ -2376,8 +2491,17 @@ function countLabel(n,suffix,singular){
 function tr(text){
  return locale==='en'&&Object.hasOwn(english,text)?english[text]:text;
 }
+const quotaErrors={
+ 'worker inventory changed or unsafe quota':'进程状态已变化或额度不安全，请检查内存用量、任务数和已有策略。',
+ 'unsafe or stale service configuration':'配置版本已变化或文件权限不安全，请刷新后重试。',
+ 'only quota, alert and group settings can be applied live':'在线应用仅支持额度、告警阈值和资源组归属。其他修改请另行保存或发布。',
+ 'invalid resource settings or unknown group':'资源参数无效或目标资源组尚未加载。',
+ 'quota transaction rolled back':'保存失败，原有额度已恢复。',
+ 'incomplete quota rollback':'额度回滚未完成，请立即核对配置和实际额度。'
+};
 const messageKeys=Object.keys(serverMessages).sort((a,b)=>b.length-a.length);
 function apiMessage(message){
+ if(typeof message==='string'&&locale!=='en'&&Object.hasOwn(quotaErrors,message))return quotaErrors[message];
  if(typeof message!=='string'||locale!=='en'||!/[\u4e00-\u9fff]/.test(message))return message;
  let result=message;
  for(const key of messageKeys)if(result.includes(key))result=result.replaceAll(key,serverMessages[key]);

@@ -1,9 +1,7 @@
-
 service master_web
 {
 #	进程是否禁止运行
 	master_disable = no
-	web_access_file = {install_path}/conf/master_web.access
 #	服务地址及端口号
 #	for master_type = inet
 #	master_service = 127.0.0.1|5001
@@ -137,4 +135,7 @@ service master_web
 #	crt_file = ./ssl_crt.pem
 #	key_file = ./ssl_key.pem
 #	key_pass =
+
+	web_root = {install_path}/conf/web
+	web_access_file = {install_path}/conf/master_web.access
 }

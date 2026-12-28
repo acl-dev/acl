@@ -5,7 +5,8 @@ const char* const commands =
 	"group_list,group_create,group_update,group_delete,group_apply,"
 	"group_live_create,group_live_update,group_live_delete,"
 	"group_move_check,group_service_move,group_tree_move,group_tree_check,"
-	"group_batch_move,group_batch_check";
+	"group_batch_move,group_batch_check,"
+	"resource_config_check,resource_config_apply";
 
 // Only the local supervisor owning the configured Unix socket can reload.
 // Neither a PID nor a command line is accepted from the client.
@@ -279,17 +280,22 @@ bool handle(HttpRequest& req, HttpResponse& res, json_node& input,
 		audit(a.user, c, req.getRemoteAddr(), 403);
 		return error(res, 403, "需要全局管理员权限");
 	}
+	bool config = c.cmd == "resource_config_check" ||
+		c.cmd == "resource_config_apply";
 	admin::Deployment policy;
 	if (!policy.load_policy(c.node) || !policy.endpoint.empty() ||
-		policy.group_dir.empty())
+		(!config && !list && policy.group_dir.empty()))
 		return error(res, 403, "请在本机 .deploy 配置 groups 目录");
 	Store store;
 	string msg = "请检查资源组目录、文件权限和内容";
-	if (!store.load_dir(policy.group_dir, msg))
+	if (!config && !policy.group_dir.empty() &&
+		!store.load_dir(policy.group_dir, msg))
 		return error(res, 422, msg.c_str());
 	acl::json out;
 	json_node& root = out.get_root();
 	if (list) {
+		if (policy.group_dir.empty())
+			root.add_number("no_directory", 1);
 		store.render(out);
 		acl::json state;
 		const string& addr = a.nodes.at(c.node);
@@ -297,12 +303,16 @@ bool handle(HttpRequest& req, HttpResponse& res, json_node& input,
 			auto& info = state.get_root();
 			bool online = supervisor(addr) > 1 &&
 				field(info, "online_groups") == "1";
+			bool supported = admin::local_socket(addr) &&
+				field(info, "live_config") == "1";
+			if (supported)
+				root.add_number("live_config", 1);
 			if (online)
 				root.add_number("online", 1);
 			if (field(info, "batch_moves") == "1")
 				root.add_number("batch", 1);
 			memberships(out, a, c.node, policy, state,
-				online);
+				online || supported);
 		}
 		root.add_number("status", 200);
 		return send(res, 200, root.to_string().c_str());
@@ -316,7 +326,9 @@ bool handle(HttpRequest& req, HttpResponse& res, json_node& input,
 	bool batch = c.cmd.find("group_tree_") == 0 ||
 		c.cmd.find("group_batch_") == 0;
 	bool live = batch || move || c.cmd.find("group_live_") == 0;
-	if (live && supervisor(a.nodes.at(c.node)) < 1) {
+	if (config) {
+		status = configure_service(a, c, input, policy, msg);
+	} else if (live && supervisor(a.nodes.at(c.node)) < 1) {
 		msg = "无法核实本机管理套接字";
 		status = 403;
 	} else if (batch) {
@@ -335,6 +347,13 @@ bool handle(HttpRequest& req, HttpResponse& res, json_node& input,
 	audit(a.user, c, req.getRemoteAddr(), status);
 	if (status != 200)
 		return error(res, status, msg.c_str());
+	if (config) {
+		const char* tip = c.cmd == "resource_config_check"
+			? "预检查通过" : "已保存并立即生效，已有额度策略仍优先";
+		root.add_number("status", 200).add_text("msg", tip)
+			.add_text("transaction", c.reason.c_str());
+		return send(res, 200, root.to_string().c_str());
+	}
 	if (batch) {
 		string result = c.cmd.find("_check") != string::npos
 			? "预检查通过" : "已迁移并保存";

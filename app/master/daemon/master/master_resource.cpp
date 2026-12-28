@@ -41,6 +41,7 @@ struct ACL_MASTER_RESOURCE {
 	Settings limits;
 	string instance, leaf;
 	Settings worker_limits;
+	string base_fields;
 	ResourceAlerts worker_alerts;
 	bool per_worker() const { return alerts.has_workers; }
 	std::vector<string> names, dirs;
@@ -128,6 +129,23 @@ static bool quota_key(const string &key)
 		|| key == "memory_max" || key == "memory_high"
 		|| key == "memory_swap_max" || key == "memory_low"
 		|| key == "memory_min";
+}
+
+static bool online_field(const string &field)
+{
+	return quota_key(field) || field == "alert_cpu_percent"
+		|| field == "alert_memory_percent"
+		|| field == "alert_tasks_percent" || field == "alert_oom";
+}
+
+static bool online_key(const string &key)
+{
+	if (key == "master_resource_group")
+		return true;
+	if (key.compare(0, 7, "master_"))
+		return false;
+	return online_field(key.substr(
+		key.compare(0, 14, "master_worker_") ? 7 : 14));
 }
 
 static bool parse_quota(string field, const char *val, Settings &out,
@@ -830,16 +848,12 @@ bool master_merge_limits(Settings &next, const Settings &patch)
 	return finish_quota(next, percent, period);
 }
 
-// Apply a validated layer composition to one bound node.
-int master_apply_limits(
-	const ResourceTarget &t, ResourceSettings &next, const char *&msg)
-{
 #ifdef __linux__
-	ResourceLimits *live = master_live_limits(t.path);
-	if (!live) {
-		msg = "target has no active cgroup";
-		return 409;
-	}
+static bool plan_live(const string &dir, const Settings &next, Changes &plan)
+{
+	ResourceLimits *live = master_live_limits(dir);
+	if (!live)
+		return false;
 	std::set<string> changed;
 	const Settings &old = live->effective;
 	for (Settings::const_iterator i = next.begin(); i != next.end(); ++i) {
@@ -854,8 +868,22 @@ int master_apply_limits(
 		changed.insert("cpu.max");
 		changed.insert("cpu.max.burst");
 	}
+	return plan_changes(dir, next, plan, &changed);
+}
+#endif
+
+// Apply a validated layer composition to one bound node.
+int master_apply_limits(
+	const ResourceTarget &t, ResourceSettings &next, const char *&msg)
+{
+#ifdef __linux__
+	ResourceLimits *live = master_live_limits(t.path);
+	if (!live) {
+		msg = "target has no active cgroup";
+		return 409;
+	}
 	Changes plan;
-	if (!plan_changes(t.path, next, plan, &changed)) {
+	if (!plan_live(t.path, next, plan)) {
 		msg = "controller unavailable or hard "
 		"limit below current usage";
 		return 409;
@@ -899,6 +927,24 @@ static bool parse_oom_score_adj(ACL_XINETD_CFG_PARSER *cfg, string &score)
 	}
 	return true;
 }
+
+#ifdef __linux__
+static string base_settings(ACL_XINETD_CFG_PARSER *cfg)
+{
+	string result;
+	for (int i = 0; i < acl_xinetd_cfg_size(cfg); ++i) {
+		char *tag, *val;
+		if (acl_xinetd_cfg_index(cfg, i, &tag, &val) < 0)
+			continue;
+		string k(tag);
+		for (char &ch : k)
+			ch = tolower((unsigned char)ch);
+		if (online_key(k) && k != "master_resource_group")
+			result += k + "=" + val + "\n";
+	}
+	return result;
+}
+#endif
 
 bool master_resource_load(ACL_MASTER_SERV *serv, ACL_XINETD_CFG_PARSER *cfg)
 {
@@ -950,7 +996,11 @@ bool master_resource_load(ACL_MASTER_SERV *serv, ACL_XINETD_CFG_PARSER *cfg)
 		alerts = ResourceAlerts();
 		alerts.group = name;
 	}
-	if (worker_limits.empty() && !worker.oom && !alerts.oom
+	string base;
+#ifdef __linux__
+	base = base_settings(cfg);
+#endif
+	if (base.empty() && worker_limits.empty() && !worker.oom && !alerts.oom
 		&& !parent_signal && name.empty() && affinity.empty()
 		&& score.empty() && limits.empty()
 		&& !master_policy_saved(serv->conf))
@@ -962,13 +1012,14 @@ bool master_resource_load(ACL_MASTER_SERV *serv, ACL_XINETD_CFG_PARSER *cfg)
 		return false;
 	}
 #ifdef __linux__
-	ACL_MASTER_RESOURCE *r = new ACL_MASTER_RESOURCE;
+	ACL_MASTER_RESOURCE *r = new ACL_MASTER_RESOURCE();
 	alerts.conf = serv->conf;
 	alerts.executable = serv->path;
 	if (serv->version)
 		alerts.version = serv->version;
 	alerts.has_workers = !worker_limits.empty() || worker.oom;
 	r->alerts = alerts;
+	r->base_fields.swap(base);
 	worker.conf = alerts.conf;
 	worker.executable = alerts.executable;
 	worker.version = alerts.version;
@@ -1210,6 +1261,7 @@ void master_resource_targets(std::vector<ResourceTarget> &targets)
 		if (!r)
 			continue;
 		item.path = r->leaf;
+		item.base_fields = r->base_fields;
 		item.score = r->oom_score_adj;
 		item.group = r->name;
 		item.group_path = r->alerts.group_path;
@@ -1252,6 +1304,7 @@ namespace online
 #include "master_group.inc"
 #include "master_migrate.inc"
 #include "master_batch.inc"
+#include "master_config_live.inc"
 } // namespace online
 #endif
 
@@ -1272,6 +1325,8 @@ int master_topology(const string &cmd, Settings &args, const string &source,
 	}
 	if (cmd == "resource_group_move" || cmd == "resource_service_batch")
 		return online::batch(cmd, args, source, msg, tx);
+	if (cmd == "resource_config_apply" || cmd == "resource_config_check")
+		return online::update_config(cmd, args, source, msg, tx);
 	bool check = cmd == "resource_migrate_check";
 	bool move = check || cmd == "resource_service_move";
 	string group = args["group"];

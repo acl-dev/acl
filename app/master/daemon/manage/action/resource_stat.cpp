@@ -99,7 +99,8 @@ bool http_client::resource_query(const char *cmd)
 #ifdef __linux__
 	if (!strcmp(cmd, "resource_list"))
 		root.add_number("online_groups", 1)
-			.add_number("batch_moves", 1);
+			.add_number("batch_moves", 1)
+			.add_number("live_config", 1);
 #endif
 	int status = 400;
 	const char *msg = "expected cmd and data object";

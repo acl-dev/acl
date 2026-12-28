@@ -11,7 +11,7 @@
 
 ## 本机试用
 
-先构建仓库中的 lib_acl、lib_protocol、lib_acl_cpp 和 lib_fiber。在本目录执行下列命令。构建时用 Python 3 内嵌静态页面，运行时无需 Node.js 或 CDN。
+先构建仓库中的 lib_acl、lib_protocol、lib_acl_cpp 和 lib_fiber。在本目录执行下列命令。服务直接读取 web/ 下的静态文件，无需 Node.js 或 CDN。
 
 ```sh
 make -j4
@@ -23,13 +23,19 @@ MASTER_WEB_ACCESS="$PWD/master_web.access" ./master_web
 
 单独指定配置和监听地址可用 `./master_web alone /绝对路径/web.cf '127.0.0.1|8088'`。访问文件按环境变量 MASTER_WEB_ACCESS、配置项 web_access_file、工作目录下的 master_web.access 依次选取。建议使用绝对路径。GET /health 只说明 Web 进程能响应，节点状态请登录查看。
 
+## 静态页面
+
+直接构建时读取程序同目录的 `web/`。安装到 `sbin/master_web` 后读取安装根目录的 `conf/web/`，与进程工作目录无关。可在 master_web.cf 中设置 `web_root` 指向其他绝对路径。未设置 web_root 时使用默认目录。若旧配置显式指定了旧的 web/ 路径，升级后请改为 conf/web/ 的绝对路径或保留自定义页面。首次从内嵌版本升级时，请同时部署程序和静态目录。
+
+服务按请求读取 index.html、logo.svg、style.css、en.js 和 app.js，替换这些文件后刷新浏览器即可。目录中其他文件不会对外提供。仅允许受信任的管理员修改文件。升级安装会更新这五个文件，自定义页面建议另设 web_root。
+
 ## 后端代码检查
 
-在 master_web 目录运行 `make check-style`。检查范围包括 C++ 源文件、头文件和生成的 web_assets.h。函数从签名首行到结束大括号最多 200 行。每行最多 80 列，Tab 按 8 列展开，中文全角字符按 2 列计算，行首缩进最多 4 级。函数范围通过词法扫描估算，提交前仍需编译和运行回归测试。
+在 master_web 目录运行 `make check-style`。检查范围包括 C++ 源文件和头文件。函数从签名首行到结束大括号最多 200 行。每行最多 80 列，Tab 按 8 列展开，中文全角字符按 2 列计算，行首缩进最多 4 级。函数范围通过词法扫描估算，提交前仍需编译和运行回归测试。
 
 ## 交给 acl_master 托管
 
-在构建目录执行 `sh setup.sh /opt/soft/acl-master`。脚本将程序安装到 `sbin/master_web`，将服务配置放在 `conf/service/master_web.cf`，首次安装生成 `conf/master_web.access`。已有配置和访问文件会保留。确认 main.cf 中的 service_directory 指向该目录，检查节点地址及运行账号后启动或重载 acl_master。它会自动扫描服务目录，无须在 services.cf 中登记。
+在构建目录执行 `sh setup.sh /opt/soft/acl-master`。脚本将静态文件安装到 `conf/web/`，将程序安装到 `sbin/master_web`，将服务配置放在 `conf/service/master_web.cf`，首次安装生成 `conf/master_web.access`。已有配置和访问文件会保留。确认 main.cf 中的 service_directory 指向该目录，检查节点地址及运行账号后启动或重载 acl_master。它会自动扫描服务目录，无须在 services.cf 中登记。
 
 分开安装时，可执行 `MASTER_PATH=/opt/soft/acl-master sh setup.sh /opt/soft/master-web`。服务配置放在 MASTER_PATH 下的 conf/service，程序、访问文件和运行目录仍使用第二个安装目录。使用暂存目录打包时，所有文件都写入暂存目录，部署到目标主机后再执行 init。
 
@@ -323,7 +329,10 @@ group_apply。写组文件使用 id 和 content，修改、删除时须带上列
 - 概览按服务汇总，保留本次页面最近 60 个采样点。资源监控展示多级组、服务及独立 worker，父级已包含下级用量。未配置独立 cgroup 的 worker 共享服务额度。
 - 全局管理员可在服务管理或资源监控中点击服务的「资源设置」，包括尚未纳入 cgroup 的服务。按节点及配置全路径自动匹配。也可从配置管理打开服务或资源组文件，选择「资源设置」。无法确认来源的文件不能从网页写入。
 - 表单读取磁盘配置。可设置服务总额度、各 worker 额度、告警阈值、已有资源组和 OOM 分数。旧的 process 模式使用 master_ 额度限制每个 worker。纯数字内存按字节计，建议明确使用 M 或 G。清空已有值将删除该项。配置含多个服务块或重复资源键时请使用文本编辑器。
-- 点击「校验并预览差异」不会写入磁盘。核对后选择「确认保存」「发布并重启」或「加入发布单」。仅保存时需另行重启服务或重载对应配置。换组后请同步维护启动目录。已有动态覆盖可能使运行值与文件不同。
+- 对支持在线配置的本机 Linux 节点，「资源设置」默认选择「保存并立即生效」。确认差异后先备份，再由 acl_master 同步更新配置与运行额度，无需重载或重启。选择「仅保存」后，可从资源监控的「待生效」项点击「立即生效」。已保存的业务参数不会随资源额度一起应用。
+- OOM 分数调整需要重启。有直接发布权限时可选择「保存并重启」。需要审批、使用自定义发布程序、远程或旧节点的文件仍走原有校验和发布流程。控制台自身禁止在线迁移。
+- 资源详情显示 CPU、内存、任务数的配置值、本层运行上限及可见层级中的最小上限。上级额度由所有成员共享。策略覆盖时请到额度策略查看，切勿仅为让数值一致就清除已有策略。迁移前已分配的内存可能继续计入原组，直到释放。
+- Web 命令 `resource_config_check` 和 `resource_config_apply` 接收 node、id、revision 和可选的 content。不传正文时应用已保存的资源设置。响应含 transaction，可据此查询资源审计。资源组使用原有 group_live_update 接口。
 - 已绑定的服务、资源组及 worker 可以选择「在线调额」，可填写 CPU、内存、Swap、任务数等字段。优先级依次为限时、临时、永久、原配置。PID 只支持临时或限时调整。策略页可按层恢复，恢复全部会删除永久覆盖。到期降额不安全时由 master 延后重试。对超时请求先查实际额度及审计，再决定是否重试。
 - 当前告警、历史、OOM 和恢复事件由 master 提供。Prometheus 页面读取并导出即时样本，需要目标 main.cf 启用 resource_prometheus = 1。配置方法见[资源控制说明](../../doc/resource_limits.md)。旧节点缺少对应接口时页面会提示错误。
 - POST /api 使用 Authorization 请求头的 Bearer 令牌和 JSON 请求体。登录请求为 `{"cmd":"session"}`，查询示例为 `{"cmd":"resource_list","node":"local"}`。浏览器不能自行指定管理地址。节点及启动目录仍在访问文件中维护。
@@ -334,6 +343,7 @@ group_apply。写组文件使用 id 和 content，修改、删除时须带上列
 在启用可写 cgroup v2 的隔离 Linux 测试机中构建当前 acl_master 和 master_web 后，从本目录执行下列命令。测试创建临时实例和进程，覆盖独立与托管模式、角色和组隔离、服务生命周期、三层调额、告警恢复、审计、指标、令牌文件权限、用户授权及撤销、配置备份、冲突拒绝及回滚后实际 CPU 限额。
 
 ```sh
+sudo python3 -B ../../tests/resource_config.py ../../daemon/acl_master ../master_ctl/master_ctl ./master_web
 sudo python3 -B ../../tests/master_web.py ../../daemon/acl_master ./master_web
 sudo python3 -B ../../tests/master_web_groups.py ../../daemon/acl_master ./master_web
 sudo python3 -B ../../tests/master_web_publish.py ../../daemon/acl_master ./master_web

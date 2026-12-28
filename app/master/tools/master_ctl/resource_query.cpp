@@ -82,6 +82,8 @@ bool resource_query(const char *server, const char *cmd, const char *selector,
 	bool set = !strcmp(cmd, "resource_set");
 	bool batch = !strcmp(cmd, "resource_service_batch");
 	bool online = batch || !strncmp(cmd, "resource_group_", 15)
+		|| !strcmp(cmd, "resource_config_check")
+		|| !strcmp(cmd, "resource_config_apply")
 		|| !strcmp(cmd, "resource_service_move") || !strcmp(cmd, "resource_migrate_check");
 	bool modify = online || set || !strcmp(cmd, "resource_reset");
 	if (modify && (interval || (set && limits.empty()))) {

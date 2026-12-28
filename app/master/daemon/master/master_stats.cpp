@@ -478,6 +478,8 @@ void master_resource_stats(
 			node.add_number(
 				"oom_score_adj", atoi(target.score.c_str()));
 	}
+	if (!group && !target.pid)
+		node.add_text("base_fields", target.base_fields.c_str());
 	const string &dir = target.path;
 	if (dir.empty()) {
 		node.add_text("state", group ? "inactive" : "unmanaged");
@@ -509,9 +511,9 @@ void master_resource_stats(
 	metric(node, "oom", counter(memory, "oom"));
 	metric(node, "oom_kill", counter(memory, "oom_kill"));
 	metric(node, "oom_group_kill", counter(memory, "oom_group_kill"));
+	master_policy_info(target, node);
 	if (!detail)
 		return;
-	master_policy_info(target, node);
 	if (it != samples.end()
 		&& it->second.limits.effective != it->second.limits.configured)
 		node.add_number("runtime_override", 1);

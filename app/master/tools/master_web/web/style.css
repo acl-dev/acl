@@ -408,3 +408,9 @@ table:has(.service-help) .actions .link{padding:3px 4px}
 
 .membership-state{display:grid;gap:4px;margin:5px 0;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 .membership-state b{color:var(--text)}
+
+.quota-flags{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+.quota-compare{border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:12px 0 18px}
+.quota-compare table{width:100%;min-width:420px;font-size:12px}
+.quota-compare td,.quota-compare th{padding:9px 12px}
+.quota-compare .sub{margin:0;padding:10px 12px;font-size:12px}

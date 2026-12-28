@@ -152,6 +152,8 @@ static struct {
 	{ "resource_stat", &http_client::handle_resource_stat },
 	{ "resource_overrides", &http_client::handle_resource_overrides },
 	{ "resource_audit", &http_client::handle_resource_audit },
+	{ "resource_config_check", &http_client::handle_topology },
+	{ "resource_config_apply", &http_client::handle_topology },
 	{ "resource_group_move", &http_client::handle_topology },
 	{ "resource_service_batch", &http_client::handle_topology },
 	{ "resource_group_create", &http_client::handle_topology },

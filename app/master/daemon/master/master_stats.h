@@ -6,7 +6,7 @@
 
 // Only paths taken from live bindings are eligible for kernel reads.
 struct ResourceTarget {
-	std::string group, group_path, conf, path, score;
+	std::string group, group_path, conf, path, score, base_fields;
 	int pid, services, direct_services, workers;
 	std::string parent_group() const
 	{
