@@ -356,6 +356,8 @@ Processes move sequentially. Old allocations may remain charged to the source un
 
 ### Quota policies
 
+A new installation usually shows zero overrides. This means no online adjustments are visible to you on this node. Base limits from configuration files are not listed here. Open Resource monitor to check current limits.
+
 In Resource monitor choose Adjust limits for a bound group, service or isolated worker. Supply only changed fields and record a reason. Inspect layers, expiry and restoration in Quota policies.
 
 | Mode | Targets | Typical use |
@@ -463,6 +465,8 @@ For custom activation and application checks choose `apply`, e.g. `apply local m
 Administrators preinstall a trusted absolute executable. On `publish` it loads and verifies the candidate. On `rollback` it reloads and verifies the restored file. Exit 0 succeeds. Nonzero or a timeout around ten seconds fails. Log independently and support repeated rollbacks. The browser cannot specify arbitrary commands. Consider a standalone console for daemon reloads.
 
 ## Releases
+
+Release history is usually empty after installation. As an administrator, click **Select configuration** and choose a file marked **Restart service** or **Node deployment script**. Edit the file and preview the changes to reveal **Add to release**. If all files show **Save only**, check the [deployment policy](#deployment-policy).
 
 ### Approval rules
 

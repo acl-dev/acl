@@ -425,12 +425,47 @@ function resources(){
  return panel(tr('资源用量'),table([tr('对象'),tr('类型'),tr('状态'),tr('进程'),tr('CPU / 上限'),tr('内存 / 上限'),tr('任务 / 上限'),tr('OOM 击杀'),tr('操作')],rows),
   `<div class="tree-tools"><small>${tr("父级用量已包含子级")}</small>${controls}</div>`,rows.length);
 }
+function policyGuide(){
+ const modes=[
+  ['timed',tr('适合高峰扩容。到期后自动尝试恢复下层额度。')],
+  ['temporary',tr('适合短期测试。仅对当前绑定有效，主进程重启后失效。')],
+  ['permanent',tr('适合长期调整。重启后仍生效，仅支持资源组和服务。')]
+ ];
+ const next=canConfigure()
+  ?tr('如果服务显示“未纳管”，先在“资源设置”中设置并应用基础额度。')
+  :tr('如果服务显示“未纳管”，请联系全局管理员设置并应用基础额度。');
+ return `<div class="policy-guide">
+  <h3>${tr('当前没有可见的额度覆盖')}</h3>
+  <p>${tr('通过“在线调额”可以直接调整资源组、服务或独立 Worker 的 CPU、内存等上限，无需重启服务。这里仅列出在线调额策略，初次安装时通常为空。请到“资源监控”查看当前上限。')}</p>
+  <div class="policy-modes">${modes.map(([mode,text])=>
+   `<div><b>${labels[mode]}</b><p>${text}</p></div>`).join('')}</div>
+  ${canEdit()?`<h3>${tr('示例：高峰期提高服务的 CPU 上限，持续 30 分钟')}</h3>
+   <ol>
+    <li>${tr('进入“资源监控”，在已绑定的服务旁点击“在线调额”。')}</li>
+    <li>${tr('额度层选择“限时”，有效期填 1800 秒，填写新的 CPU 上限和调整原因，确认后应用。')}</li>
+    <li>${tr('回到“额度策略”查看到期时间。如需提前结束，点击“恢复”，只选择“限时”层。')}</li>
+   </ol><p>${next}</p>`:
+   `<p>${tr('当前账号可查看策略。在线调额和恢复需要管理员或资源管理员权限。')}</p>`}
+  <button class="primary" data-page="resources">${tr('前往资源监控')}${icon('arrow')}</button>
+ </div>`;
+}
 function policies(){
- const rows=(data.policies||[]).filter(r=>match(...Object.values(r))).map(r=>[
+ const help=`<button class="link" data-page="help" data-sub="master_web"
+  data-anchor="${locale==='en'?'quota-policies':'额度策略'}">${icon('book')}${tr('使用说明')}</button>`;
+ if(!Array.isArray(data.policies)){
+  return panel(tr('额度覆盖'),`<div class="policy-guide">
+   <p>${tr('无法读取额度策略，请检查节点连接和访问权限后重试。')}</p>
+   <button data-action="refresh">${icon('refresh')}${tr('重新检测')}</button></div>`,help);
+ }
+ if(!data.policies.length)return panel(tr('额度覆盖'),policyGuide(),help,0);
+ const rows=data.policies.filter(r=>match(...Object.values(r))).map(r=>[
   cell(name(r.target),r.target,'tune'),esc(r.permanent||'—'),esc(r.temporary||'—'),esc(r.timed||'—'),
   r.pending_restore?status(tr('等待安全恢复'),'gold'):prettyTime(r.expires_at),
   action(tr('详情'),'policy',r)+(canEdit()?action(tr('恢复'),'reset',r):'')]);
- return panel(tr('额度覆盖'),table([tr('目标'),tr('永久'),tr('临时'),tr('限时'),tr('到期时间'),tr('操作')],rows,tr('未设置额度覆盖')),`<small>${tr("优先级从高到低为限时、临时、永久、配置")}</small>`,rows.length);
+ const content=rows.length?table([tr('目标'),tr('永久'),tr('临时'),tr('限时'),tr('到期时间'),tr('操作')],rows):
+  `<div class="empty">${icon('search')}<b>${tr('暂无匹配记录')}</b>
+   <button class="link" data-page="policies">${tr('清除搜索')}</button></div>`;
+ return panel(tr('额度覆盖'),content,`<div class="tree-tools"><small>${tr('优先级从高到低为限时、临时、永久、配置')}</small>${help}</div>`,rows.length);
 }
 
 const policyLayers=['permanent','temporary','timed'];
@@ -1047,7 +1082,7 @@ function confirmService(op,r){
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-action],[data-page],[data-tab]');
  if(!b||b.disabled)return;
- if(b.dataset.page)return go(b.dataset.page,b.dataset.sub);
+ if(b.dataset.page)return go(b.dataset.page,b.dataset.sub,b.dataset.anchor);
  if(b.dataset.tab)return go(page,b.dataset.tab);
  const k=b.dataset.action,r=refs[b.dataset.index];
  switch(k){
@@ -1711,16 +1746,59 @@ function releaseState(s){
  return status(releaseLabels[s]||s,['paused','rejected','attention','failed','uncertain'].includes(s)?'red':
   ['ready','pending','observing','running','applying','reverting'].includes(s)?'gold':['cancelled','rolled_back','waiting'].includes(s)?'grey':'');
 }
+function releaseGuide(next){
+ const modes=[
+  [tr('顺序发布'),tr('手动模式下首批填 0，按顺序连续发布全部目标。')],
+  [tr('手动灰度'),tr('先发布少量目标，检查业务后再继续或回滚首批。')],
+  [tr('自动灰度'),tr('分批发布并检查健康状态，检查失败时按设置暂停或回滚。')]
+ ];
+ return `<div class="policy-guide">
+  <h3>${basket.length?tr('有变更待提交'):tr('尚无发布单')}</h3>
+  <p>${tr('发布中心集中管理多个节点的配置变更，可审批、分批执行和跟踪结果。这里显示已提交的发布单。')}</p>
+  <div class="policy-modes">${modes.map(([title,text])=>
+   `<div><b>${title}</b><p>${text}</p></div>`).join('')}</div>
+  ${canConfigure()?`<h3>${tr('首次发布：先选一个测试服务')}</h3>
+   <ol>
+    <li>${tr('在“配置管理”选择发布策略为“重启服务”或“节点发布程序”的配置，点击“编辑与版本”。')}</li>
+    <li>${tr('修改内容后点击“预览差异”，核对无误后点击“加入发布单”。')}</li>
+    <li>${tr('打开“待提交”，填写原因，选择手动模式，首批填 0，提交发布单。默认由另一账号审批。')}</li>
+    <li>${tr('审批通过后，管理员在“查看发布单”中点击“执行发布”。这一步可能重启服务，请确认后再操作。')}</li>
+   </ol>
+   ${basket.length?`<p>${tr('草稿仅保存在当前页面，刷新浏览器或退出登录会丢失。')}</p>`:
+    `<p>${tr('如果配置均为“仅保存”，请先在节点的 .deploy 文件中设置发布规则。')}
+     <button class="link" data-page="help" data-sub="master_web"
+      data-anchor="${locale==='en'?'deployment-policy':'配置发布策略'}">${tr('配置发布策略')}</button></p>`}
+   ${next}`:
+   `<h3>${tr('如何审批发布单')}</h3>
+    <p>${tr('请等待管理员提交发布单。打开待审批的发布单，核对目标节点、配置差异和健康检查规则，再选择“通过审批”或“驳回”。')}</p>
+    <p>${tr('只能按审批规则审核他人的发布单。审批通过后仍需管理员启动发布。')}</p>`}
+ </div>`;
+}
 function releaseTable(){
- const list=(data.releases||[]).filter(p=>p.id&&match(p.id,p.author,p.reason,p.reviewer,releaseLabels[p.state],...(p.targets||[]).map(t=>t.node+'/'+t.id)))
+ const help=`<button class="link" data-page="help" data-sub="master_web"
+  data-anchor="${locale==='en'?'releases':'发布中心'}">${icon('book')}${tr('使用说明')}</button>`;
+ const title=tr('全局发布记录');
+ if(!Array.isArray(data.releases)){
+  return panel(title,`<div class="policy-guide">
+   <p>${tr('无法读取发布记录，请检查连接和访问权限后重试。')}</p>
+   <button data-action="refresh">${icon('refresh')}${tr('重新检测')}</button></div>`,help);
+ }
+ const next=!canConfigure()?'':basket.length?action(tr('待提交 · ')+basket.length,'draft',{},'primary'):
+  `<button class="primary" data-page="files">${tr('选择配置')}${icon('arrow')}</button>`;
+ const recover=canConfigure()?action(tr('恢复检查'),'recover',{},''):'';
+ const history=data.releases.length>0;
+ const controls=`<div class="actions">${help}${recover}${history?next:''}</div>`;
+ const warning=needsRecovery?`<p class="warn">${tr('发现未完成事务或损坏记录，请核对后执行恢复检查。')}</p>`:'';
+ if(!history)return warning+panel(title,releaseGuide(next),controls,0);
+ const list=data.releases.filter(p=>p.id&&match(p.id,p.author,p.reason,p.reviewer,releaseLabels[p.state],...(p.targets||[]).map(t=>t.node+'/'+t.id)))
   .sort((a,b)=>b.updated-a.updated);
  const rows=list.map(p=>[cell(p.reason,p.id,'stack'),releaseState(p.state),p.batch?tr('自动 · 每批 ')+p.batch:p.canary?tr('灰度 · 首批 ')+p.canary:tr('顺序发布'),
   (p.targets||[]).filter(t=>t.state==='done').length+' / '+p.targets.length,esc(p.author),esc(p.reviewer||'—'),
   prettyTime(p.updated),action(tr('查看发布单'),'plan',p)]);
- const controls=role('admin')?`<div class="actions">${action(tr('恢复检查'),'recover',{},'')}${basket.length?action(tr('待提交 · ')+basket.length,'draft',{},'primary'):`<button class="primary" data-page="files">${tr("选择配置")}</button>`}</div>`:'';
- return (needsRecovery?`<p class="warn">${tr("发现未完成事务或损坏记录，请核对后执行恢复检查。")}</p>`:'')+
-  panel(tr('全局发布记录'),table(['reason','state','mode','done','author','reviewer','updated','actions'],rows,
-   tr('暂无发布单，请从配置管理加入变更'),releaseHeading),controls,rows.length);
+ const content=rows.length?table(['reason','state','mode','done','author','reviewer','updated','actions'],rows,undefined,releaseHeading):
+  `<div class="empty">${icon('search')}<b>${tr('暂无匹配记录')}</b>
+   <button class="link" data-page="releases">${tr('清除搜索')}</button></div>`;
+ return warning+panel(title,content,controls,rows.length);
 }
 function draftForm(){
  const rows=basket.map((t,i)=>[i+1,esc(t.node),esc(t.id),`<button type="button" class="link" data-drop="${i}">${tr("移除")}</button>`]);

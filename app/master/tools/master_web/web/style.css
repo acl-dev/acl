@@ -422,6 +422,20 @@ table:has(.service-help) .actions .link{padding:3px 4px}
 .metric-guide pre{padding:12px 14px;background:var(--paper);border:1px solid var(--line);border-radius:8px;white-space:pre-wrap;max-width:620px;user-select:all}
 .metric-guide code{color:var(--ink)}
 .metric-guide .actions{justify-content:flex-start;flex-wrap:wrap;margin-top:18px}
+.policy-guide{padding:18px 22px 24px;border-top:1px solid var(--line);line-height:1.75}
+.policy-guide h3{font-size:16px}
+.policy-guide p{color:#536783;margin:5px 0 0}
+.policy-modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:19px 0 22px}
+.policy-modes>div{background:#f6f9ff;border:1px solid #e1e9fc;border-radius:9px;padding:12px 16px}
+.policy-modes b,.policy-guide li::marker{color:var(--blue);font-weight:600}
+.policy-guide ol{padding-left:21px;margin:9px 0}
+.policy-guide li{padding-left:4px;margin:4px 0}
+.policy-guide>button{margin-top:16px}
+.policy-guide p .link{padding:0 3px}
+@media(max-width:900px){
+ .policy-guide{padding:15px}
+ .policy-modes{grid-template-columns:1fr;gap:8px}
+}
 
 /* Local documentation. Keep the manual and the console tables independent. */
 .manual-layout{display:grid;grid-template-columns:228px minmax(0,1fr);align-items:start;gap:20px}
