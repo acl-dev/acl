@@ -1,0 +1,25 @@
+#!/bin/sh
+# Run from the source root after staging the daemon and master_ctl.
+set -eu
+stage=${1:?missing package root}
+prefix=/opt/soft/acl-master
+home=$stage$prefix
+conf=$home/conf
+test -f "$conf/main.cf"
+for file in "$conf"/master_web.access*; do
+    if [ -e "$file" ] || [ -L "$file" ]; then
+        echo "Refusing to package local Web credentials or policy" >&2
+        exit 1
+    fi
+done
+(
+    cd app/master/tools/master_web
+    MASTER_PATH= sh setup.sh "$stage" "$prefix"
+)
+install -m 755 packaging/master-init.sh "$home/sh/master-init.sh"
+# Enable groups only in the packages, not in standalone daemon builds.
+sed 's/^#resource_group_directory = /resource_group_directory = /' \
+    "$conf/main.cf" > "$conf/main.cf.new"
+grep -qx "resource_group_directory = $prefix/conf/resource" "$conf/main.cf.new"
+chmod 600 "$conf/main.cf.new"
+mv "$conf/main.cf.new" "$conf/main.cf"
