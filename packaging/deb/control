@@ -95,12 +95,22 @@ function create_maintainer_scripts() {
 /opt/soft/acl-master/conf/main.cf.cn
 /opt/soft/acl-master/conf/service/master_web.cf
 EOF
+            # dpkg remembers deleted conffiles even on a reinstall. Keep
+            # pristine copies outside the service scan and conffiles list.
+            local defaults=/usr/share/acl-master/defaults
+            local config
+            while read -r config; do
+                install -Dm600 "$root_dir$config" \
+                    "$root_dir$defaults/${config##*/}"
+            done < "$control_dir/conffiles"
+
             # Before release 6 these were ordinary payload files. dpkg
             # cannot distinguish local edits on conversion to conffiles.
             cat > "${control_dir}/preinst" <<'EOF'
 #!/bin/sh
 set -e
-if [ "$1" = upgrade ] && dpkg --compare-versions "$2" lt 3.5.5-6; then
+if [ "$1" = upgrade ] && dpkg --compare-versions "$2" lt 3.5.5-6 &&
+    [ -d /opt/soft/acl-master/conf ]; then
     cd /opt/soft/acl-master/conf
     mkdir -m 700 .acl-legacy-5
     for file in main.cf main.cf.cn; do
@@ -132,6 +142,17 @@ if [ "$1" = configure ]; then
     if [ -d .acl-legacy-5 ]; then
         rmdir .acl-legacy-5
     fi
+    defaults=/usr/share/acl-master/defaults
+    for file in main.cf main.cf.cn service/master_web.cf; do
+        if [ -L "$file" ] || { [ -e "$file" ] && [ ! -f "$file" ]; }; then
+            echo "Unsafe configuration path: $PWD/$file" >&2
+            exit 1
+        fi
+        if [ ! -e "$file" ]; then
+            echo "Restoring missing configuration: $PWD/$file"
+            (umask 077; set -C; cat "$defaults/${file##*/}" > "$file")
+        fi
+    done
     /bin/sh /opt/soft/acl-master/sh/master-init.sh
 fi
 if [ "$1" = configure ] && command -v systemctl >/dev/null 2>&1; then

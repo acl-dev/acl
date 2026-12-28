@@ -1,0 +1,153 @@
+"""Smoke test a clean, staged installation. Never use a running instance."""
+import http.client
+import json
+from pathlib import Path
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+PREFIX = '/opt/soft/acl-master'
+
+
+def api(port, token, cmd, expected=200, **data):
+    conn = http.client.HTTPConnection('127.0.0.1', port, timeout=8)
+    try:
+        body = json.dumps(dict(cmd=cmd, node='local', **data))
+        headers = {'Authorization': 'Bearer ' + token,
+                   'Content-Type': 'application/json'}
+        conn.request('POST', '/api', body, headers)
+        response = conn.getresponse()
+        result = json.loads(response.read())
+        assert response.status == result['status'] == expected, (
+            cmd, response.status, result.get('msg'))
+        return result
+    finally:
+        conn.close()
+
+
+def exercise(call, home):
+    entries = {row['id'] for row in call('config_list')['data']}
+    assert entries == {'main', 'master_web'}, entries
+    for name in sorted(entries):
+        key = dict(id=name)
+        doc = call('config_read', **key)
+        text = doc['content']
+        call('config_backup', revision=doc['revision'], **key)
+        version = call('config_read', **key)['data'][0]['version']
+        edited = text + '\n# test edit\n'
+        args = dict(key, content=edited, revision=doc['revision'])
+        call('config_save', **args)
+        call('config_save', expected=409, **args)
+        changed = call('config_read', **key)
+        assert changed['content'] == edited
+        call('config_restore', revision=changed['revision'],
+             version=version, **key)
+        assert call('config_read', **key)['content'] == text
+        print(name, 'read, backup, save, stale rejection, restore OK')
+
+    result = call('group_list')
+    assert not result['data']
+    live = bool(result.get('online'))
+    if sys.platform == 'linux':
+        assert live, 'expected online Linux resource groups'
+    prefix = 'group_live_' if live else 'group_'
+
+    def revision(name):
+        return next(row['revision'] for row in call('group_list')['data']
+                    if row['id'] == name)
+
+    parent = 'resource_group = parent\nresource_cpu_percent = 80\n'
+    child = 'resource_group = child\nresource_parent = parent\n'
+    call(prefix + 'create', id='parent', content=parent)
+    call(prefix + 'create', id='child', content=child)
+    call(prefix + 'update', id='parent', revision=revision('parent'),
+         content=parent.replace('80', '70'))
+    if live:
+        # Empty groups are inactive until the first service binds.
+        probe = home / 'probe.cf'
+        probe.write_text("""master_disable = no
+master_service = probe
+master_type = none
+master_command = /bin/sleep
+master_args = 90
+master_owner = nobody
+master_parent_death_signal = TERM
+master_resource_group = child
+master_prefork = 1
+master_maxproc = 1
+""")
+        ctl = [home / 'bin/master_ctl', '-s', home / 'var/public/master.sock']
+        def control(action):
+            subprocess.run(ctl + ['-a', action, '-f', probe], check=True,
+                           stdout=subprocess.DEVNULL, timeout=10)
+        control('start')
+        try:
+            stats = call('resource_stat', group='parent')['data']
+            row = next(item for item in stats if item.get('group') == 'parent')
+            assert row['cpu_limit_percent'] == 70, row
+        finally:
+            control('stop')
+        time.sleep(1)
+    for name in ['child', 'parent']:
+        call(prefix + 'delete', id=name, revision=revision(name))
+    assert not call('group_list')['data']
+    print(prefix, 'nested create, quota edit, delete OK')
+
+
+def test(installed):
+    service = installed / 'conf/service'
+    if (installed.resolve() == Path(PREFIX).resolve() or
+            {p.name for p in service.iterdir()} != {'master_web.cf'} or
+            any((installed / 'conf/resource').iterdir())):
+        raise ValueError('Use a clean, isolated installation')
+    with tempfile.TemporaryDirectory(prefix='aclweb-', dir='/tmp') as tmp:
+        home = Path(tmp).resolve()
+        for directory in ['conf', 'libexec', 'sbin', 'bin']:
+            shutil.copytree(installed / directory, home / directory)
+        for directory in ['log', 'pid', 'private', 'public']:
+            (home / 'var' / directory).mkdir(parents=True)
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1', 0))
+            port = sock.getsockname()[1]
+        conf = home / 'conf'
+        assert (conf / 'resource').stat().st_mode & 0o777 == 0o700
+        for name in ['main.cf', 'service/master_web.cf', 'master_web.access',
+                     'master_web.access.deploy', 'master_web.access.configs']:
+            path = conf / name
+            if name.startswith('master_web.access'):
+                assert path.stat().st_mode & 0o777 == 0o600
+            text = path.read_text().replace(PREFIX, str(home))
+            path.write_text(text.replace('127.0.0.1|8088', f'127.0.0.1|{port}'))
+        assert (conf / 'master_web.access.deploy').read_text().strip() == (
+            f'groups local {home}/conf/resource')
+        assert (conf / 'master_web.access.configs').read_text().splitlines() == [
+            f'local main {home}/conf/main.cf',
+            f'local master_web {home}/conf/service/master_web.cf']
+        token = next(row.split()[4] for row in
+                     (conf / 'master_web.access').read_text().splitlines()
+                     if row.startswith('user admin '))
+        def call(cmd, **data):
+            return api(port, token, cmd, **data)
+        log = home / 'var/log/acl_master'
+        proc = subprocess.Popen([home / 'libexec/acl_master', '-k', '-c',
+                                 conf, '-l', log], cwd=home)
+        try:
+            for _ in range(100):
+                assert proc.poll() is None, proc.returncode
+                try:
+                    call('group_list')
+                    break
+                except (OSError, http.client.HTTPException):
+                    time.sleep(.1)
+            exercise(call, home)
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+            proc.wait(timeout=15)
+
+
+if __name__ == '__main__':
+    test(Path(sys.argv[1]))

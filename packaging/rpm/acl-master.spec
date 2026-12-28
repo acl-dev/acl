@@ -1,4 +1,4 @@
-%define release_id 6
+%define release_id 7
 
 Summary: acl master framework
 Name:           acl-master
@@ -91,6 +91,9 @@ fi
 %endif
 
 %changelog
+* Mon Dec 28 2026 shuxin.zheng@qq.com 3.5.5-7
+- Restore missing configuration files during DEB reinstallation.
+
 * Mon Dec 28 2026 shuxin.zheng@qq.com 3.5.5-6
 - Initialize local resource groups and configuration editing on installation.
 
