@@ -3,6 +3,7 @@
 #include "master_resource.h"
 #include "master_stats.h"
 #include <dirent.h>
+#include <algorithm>
 #include <map>
 #include <string>
 #include <limits.h>
@@ -18,11 +19,14 @@
 #endif
 
 using std::string;
-typedef std::map<string, string> Settings;
+typedef ResourceSettings Settings;
+static unsigned config_generation;
 
-// Keep policy separate from the live binding. A future parent group can
-// use the same policy, and a per-worker binding can descend from the leaf.
+// Resolve independently of directory order. Live services retain their
+// actual hierarchy across reloads, including failed configuration changes.
 struct ResourceGroup {
+	string parent;
+	std::vector<string> lineage;
 	Settings limits;
 	ResourceAlerts alerts;
 };
@@ -34,7 +38,11 @@ struct ACL_MASTER_RESOURCE {
 	string oom_score_adj; // Empty inherits the master's value; "0" resets it.
 	int parent_signal;
 	Settings limits;
-	string instance, group, leaf;
+	string instance, leaf;
+	Settings worker_limits;
+	ResourceAlerts worker_alerts;
+	bool per_worker() const { return alerts.has_workers; }
+	std::vector<string> names, dirs;
 #ifdef __linux__
 	cpu_set_t cpus;
 	bool pinned;
@@ -104,12 +112,68 @@ bool master_resource_valid_group(const string &name)
 			"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") == string::npos;
 }
 
-static bool parse_limits(ACL_XINETD_CFG_PARSER *cfg, bool group,
-	Settings &out, string &name, string &affinity, ResourceAlerts &alerts)
+static bool quota_key(const string &key)
 {
-	const char *prefix = group ? "resource_" : "master_";
-	long long percent = 0, period = 100000, burst = 0;
-	long long high = 0, maximum = LLONG_MAX;
+	return key == "cpu_percent" || key == "cpu_period_us" || key == "cpu_burst_us"
+		|| key == "cpu_weight" || key == "tasks_max" || key == "memory_oom_group"
+		|| key == "memory_max" || key == "memory_high" || key == "memory_swap_max"
+		|| key == "memory_low" || key == "memory_min";
+}
+
+static bool parse_quota(string field, const char *val, Settings &out,
+	long long &percent, long long &period)
+{
+	long long n = 0;
+	bool ok = false;
+	if (field == "cpu_percent") {
+		ok = cpu_percent(val, percent);
+	} else if (field == "cpu_period_us") {
+		ok = number(val, 1000, 1000000, period);
+	} else if (field == "cpu_burst_us") {
+		ok = number(val, 0, LLONG_MAX, n);
+		out["cpu.max.burst"] = decimal(n);
+	} else if (field == "cpu_weight") {
+		ok = number(val, 1, 10000, n);
+		if (ok) out["cpu.weight"] = decimal(n);
+	} else if (field == "tasks_max") {
+		ok = number(val, 1, INT_MAX, n);
+		if (ok) out["pids.max"] = decimal(n);
+	} else if (field == "memory_oom_group") {
+		ok = !strcasecmp(val, "yes") || !strcasecmp(val, "no");
+		out["memory.oom.group"] = !strcasecmp(val, "yes") ? "1" : "0";
+	} else if (field == "memory_max" || field == "memory_high"
+		|| field == "memory_swap_max" || field == "memory_low"
+		|| field == "memory_min") {
+		ok = number(val, field == "memory_max" ? 1 : 0, LLONG_MAX, n, true);
+		if (ok) {
+			for (size_t j = 0; j < field.size(); ++j) {
+				if (field[j] == '_') field[j] = '.';
+			}
+			out[field] = decimal(n);
+		}
+	}
+	return ok;
+}
+
+static bool finish_quota(Settings &out, long long percent, long long period)
+{
+	if (out.count("memory.high") && out.count("memory.max")
+		&& atoll(out["memory.high"].c_str()) > atoll(out["memory.max"].c_str())) return false;
+	if (percent) {
+		long long quota = percent * period / 10000;
+		if (quota < 1000) return false;
+		out["cpu.max"] = decimal(quota) + " " + decimal(period);
+	}
+	if (out.count("cpu.max") && out["cpu.max"].empty()) return false;
+	return !out.count("cpu.max.burst") || (out.count("cpu.max")
+		&& atoll(out["cpu.max.burst"].c_str()) <= atoll(out["cpu.max"].c_str()));
+}
+
+static bool parse_limits(ACL_XINETD_CFG_PARSER *cfg, bool group,
+	Settings &out, string &name, string &affinity, ResourceAlerts &alerts, string *parent = NULL, bool worker = false)
+{
+	const char *prefix = group ? "resource_" : worker ? "master_worker_" : "master_";
+	long long percent = 0, period = 100000;
 	for (int i = 0; i < acl_xinetd_cfg_size(cfg); ++i) {
 		char *key, *val;
 		if (acl_xinetd_cfg_index(cfg, i, &key, &val) < 0 || !key || !val) {
@@ -127,12 +191,15 @@ static bool parse_limits(ACL_XINETD_CFG_PARSER *cfg, bool group,
 		}
 		long long n;
 		bool ok;
-		if (field == (group ? "group" : "resource_group")) {
+		if (!worker && field == (group ? "group" : "resource_group")) {
 			name = val;
 			ok = master_resource_valid_group(name);
-		} else if (!group && field == "resource_scope") {
-			ok = !strcasecmp(val, "service");
-		} else if (!group && field == "cpu_affinity") {
+		} else if (group && field == "parent" && parent) {
+			*parent = val;
+			ok = master_resource_valid_group(*parent);
+		} else if (!group && !worker && field == "resource_scope") {
+			ok = !strcasecmp(val, "service") || !strcasecmp(val, "process");
+		} else if (!group && !worker && field == "cpu_affinity") {
 			affinity = val;
 			ok = !affinity.empty();
 		} else if (field == "alert_cpu_percent" || field == "alert_memory_percent"
@@ -152,36 +219,10 @@ static bool parse_limits(ACL_XINETD_CFG_PARSER *cfg, bool group,
 		} else if (field == "alert_notify_recipients") {
 			alerts.recipients = val;
 			ok = !alerts.recipients.empty();
-		} else if (field == "cpu_percent") {
-			ok = cpu_percent(val, percent);
-		} else if (field == "cpu_period_us") {
-			ok = number(val, 1000, 1000000, period);
-			out["cpu.max"] = ""; // period requires an explicit percentage
-		} else if (field == "cpu_burst_us") {
-			ok = number(val, 0, LLONG_MAX, burst);
-			out["cpu.max.burst"] = decimal(burst);
-		} else if (field == "cpu_weight") {
-			ok = number(val, 1, 10000, n);
-			if (ok) out["cpu.weight"] = decimal(n);
-		} else if (field == "tasks_max") {
-			ok = number(val, 1, INT_MAX, n);
-			if (ok) out["pids.max"] = decimal(n);
-		} else if (field == "memory_oom_group") {
-			ok = !strcasecmp(val, "yes") || !strcasecmp(val, "no");
-			out["memory.oom.group"] = !strcasecmp(val, "yes") ? "1" : "0";
-		} else if (field == "memory_max" || field == "memory_high"
-			|| field == "memory_swap_max" || field == "memory_low"
-			|| field == "memory_min") {
-			ok = number(val, field == "memory_max" ? 1 : 0, LLONG_MAX, n, true);
-			if (ok) {
-				if (field == "memory_high") high = n;
-				if (field == "memory_max") maximum = n;
-				for (size_t j = 0; j < field.size(); ++j) {
-					if (field[j] == '_') field[j] = '.';
-				}
-				out[field] = decimal(n);
-			}
-		} else if (group || field.compare(0, 9, "resource_") == 0) {
+		} else if (quota_key(field)) {
+			ok = parse_quota(field, val, out, percent, period);
+			if (field == "cpu_period_us") out["cpu.max"] = "";
+		} else if (group || worker || field.compare(0, 9, "resource_") == 0) {
 			ok = false;
 		} else {
 			continue; // Other master settings belong to the existing parser.
@@ -191,17 +232,7 @@ static bool parse_limits(ACL_XINETD_CFG_PARSER *cfg, bool group,
 			return false;
 		}
 	}
-	if (high > maximum || (!percent && (out.count("cpu.max")
-		|| out.count("cpu.max.burst")))) {
-		return false;
-	}
-	if (percent) {
-		long long quota = percent * period / 10000;
-		if (quota < 1000 || burst > quota) {
-			return false;
-		}
-		out["cpu.max"] = decimal(quota) + " " + decimal(period);
-	}
+	if (!finish_quota(out, percent, period)) return false;
 	if ((alerts.cpu && !out.count("cpu.max"))
 		|| (alerts.memory && !out.count("memory.max"))
 		|| (alerts.tasks && !out.count("pids.max"))) {
@@ -215,6 +246,8 @@ static bool parse_limits(ACL_XINETD_CFG_PARSER *cfg, bool group,
 
 void master_resource_groups_load()
 {
+	master_policy_init();
+	++config_generation;
 	groups.clear();
 	invalid_groups.clear();
 	const char *dir = acl_var_master_resource_dir;
@@ -238,7 +271,7 @@ void master_resource_groups_load()
 			&& S_ISREG(st.st_mode) ? acl_xinetd_cfg_load(path.c_str()) : NULL;
 		ResourceGroup group;
 		string name, unused;
-		if (!cfg || !parse_limits(cfg, true, group.limits, name, unused, group.alerts)
+		if (!cfg || !parse_limits(cfg, true, group.limits, name, unused, group.alerts, &group.parent)
 			|| groups.count(name)) {
 			acl_msg_error("invalid or duplicate resource group in %s", path.c_str());
 			const char *id = cfg ? acl_xinetd_cfg_get(cfg, "resource_group") : NULL;
@@ -251,6 +284,31 @@ void master_resource_groups_load()
 		if (cfg) acl_xinetd_cfg_free(cfg);
 	}
 	closedir(dp);
+
+	for (std::map<string, ResourceGroup>::iterator it = groups.begin(); it != groups.end(); ++it) {
+		ResourceGroup &g = it->second;
+		std::set<string> seen;
+		string id = it->first;
+		while (!id.empty()) {
+			std::map<string, ResourceGroup>::const_iterator ancestor = groups.find(id);
+			const char *error = NULL;
+			if (ancestor == groups.end() || invalid_groups.count(id)) error = "unknown or invalid group";
+			else if (!seen.insert(id).second) error = "parent cycle";
+			else if (g.lineage.size() >= MASTER_GROUP_DEPTH) error = "too many levels";
+			if (error) {
+				acl_msg_error("resource group %s: %s at %s", it->first.c_str(), error, id.c_str());
+				invalid_groups.insert(it->first);
+				break;
+			}
+			g.lineage.push_back(id);
+			id = ancestor->second.parent;
+		}
+		std::reverse(g.lineage.begin(), g.lineage.end());
+		for (size_t i = 0; i < g.lineage.size(); ++i) {
+			if (i) g.alerts.group_path += "/";
+			g.alerts.group_path += g.lineage[i];
+		}
+	}
 }
 
 #ifdef __linux__
@@ -368,7 +426,8 @@ struct Change {
 
 typedef std::vector<Change> Changes;
 
-static bool plan_changes(const string &dir, const Settings &limits, Changes &plan)
+static bool plan_changes(const string &dir, const Settings &limits, Changes &plan,
+	const std::set<string> *only = NULL)
 {
 	static const struct { const char *key, *initial; } files[] = {
 		{"cpu.max.burst", "0"}, {"cpu.max", "max 100000"},
@@ -380,6 +439,7 @@ static bool plan_changes(const string &dir, const Settings &limits, Changes &pla
 	string burst, old_burst;
 	for (size_t i = 0; i < sizeof(files) / sizeof(files[0]); ++i) {
 		string key = files[i].key;
+		if (only && !only->count(key)) continue;
 		string path = dir + "/" + key;
 		Settings::const_iterator it = limits.find(files[i].key);
 		bool specified = it != limits.end();
@@ -397,13 +457,19 @@ static bool plan_changes(const string &dir, const Settings &limits, Changes &pla
 		buf[strcspn(buf, "\n")] = 0;
 		// Lowering a live hard limit below its current usage can cause
 		// synchronous reclaim or kill workers before reload can roll back.
-		if (key == "memory.max" && specified && target != buf) {
-			string current = dir + "/memory.current";
+		if ((key == "memory.max" || (only && (key == "pids.max" || key == "memory.swap.max")))
+			&& specified && target != buf) {
+			string current = dir + "/" + key.substr(0, key.size() - 3) + "current";
 			FILE *usage = fopen(current.c_str(), "r");
 			unsigned long long bytes;
 			bool valid = usage && fscanf(usage, "%llu", &bytes) == 1;
 			if (usage) fclose(usage);
-			if (!valid || bytes > strtoull(target.c_str(), NULL, 10)) {
+			unsigned long long ceiling = strtoull(target.c_str(), NULL, 10);
+			if (only && key != "pids.max") {
+				ceiling -= ceiling % (unsigned long long) getpagesize();
+				if (!ceiling && key == "memory.max") valid = false;
+			}
+			if (!valid || bytes > ceiling) {
 				acl_msg_error("resource: cannot safely set %s to %s; check %s",
 					path.c_str(), target.c_str(), current.c_str());
 				return false;
@@ -426,13 +492,14 @@ static bool plan_changes(const string &dir, const Settings &limits, Changes &pla
 	return true;
 }
 
-static bool apply_changes(const Changes &plan)
+static bool apply_changes(const Changes &plan, bool *rollback_failed = NULL)
 {
 	for (size_t i = 0; i < plan.size(); ++i) {
 		if (write_control(plan[i].path, plan[i].after)) continue;
 		while (i > 0) {
 			--i;
-			write_control(plan[i].path, plan[i].before);
+			if (!write_control(plan[i].path, plan[i].before) && rollback_failed)
+				*rollback_failed = true;
 		}
 		return false;
 	}
@@ -440,12 +507,35 @@ static bool apply_changes(const Changes &plan)
 }
 
 struct Leaf {
-	string conf, group, instance;
+	string conf, instance;
+	std::vector<string> dirs;
 	unsigned users;
-	Leaf() : users(0) {}
+	bool per_worker;
+	Leaf() : users(0), per_worker(false) {}
 };
 
 static std::map<string, Leaf> leaves;
+typedef std::map<int, ResourceTarget> Workers;
+static Workers workers;
+
+// Reserve a fresh identity even after a crash or PID reuse.
+static bool create_worker(const ACL_MASTER_RESOURCE &r, string &dir)
+{
+	static unsigned sequence;
+	for (;;) {
+		char suffix[32];
+		snprintf(suffix, sizeof(suffix), "/worker-%08x%08x", (unsigned) getpid(), ++sequence);
+		dir = r.leaf + suffix;
+		if (!mkdir(dir.c_str(), 0755)) break;
+		if (errno == EEXIST) continue;
+		acl_msg_error("cannot create %s: %s", dir.c_str(), strerror(errno));
+		return false;
+	}
+	Changes plan;
+	if (plan_changes(dir, r.worker_limits, plan) && apply_changes(plan)) return true;
+	rmdir(dir.c_str());
+	return false;
+}
 
 bool master_resource_active(const string &path)
 {
@@ -468,6 +558,13 @@ string master_resource_service_id(const char *conf)
 	return "service-" + path_id(conf);
 }
 
+static void remove_groups(const std::vector<string> &dirs)
+{
+	for (size_t i = dirs.size(); i > 0; --i) {
+		if (rmdir(dirs[i - 1].c_str()) && errno != ENOENT) break;
+	}
+}
+
 static void cleanup(const ACL_MASTER_RESOURCE &r)
 {
 	// rmdir never removes a populated cgroup, including surviving descendants.
@@ -477,7 +574,7 @@ static void cleanup(const ACL_MASTER_RESOURCE &r)
 			master_resource_retired(r.leaf);
 		}
 	}
-	if (!r.group.empty()) rmdir(r.group.c_str());
+	remove_groups(r.dirs);
 	if (!r.instance.empty()) rmdir(r.instance.c_str());
 }
 
@@ -492,43 +589,150 @@ static bool prepare(ACL_MASTER_RESOURCE &r, const char *conf,
 	if (!master_resource_lock()) return false;
 	if (!make_dir(instance)) return false;
 	r.instance = instance;
-	Settings required = limits;
-	const Settings *parent = name.empty() ? NULL : &groups.find(name)->second.limits;
-	if (parent) {
-		required.insert(parent->begin(), parent->end());
+	Settings service = limits;
+	if (!master_policy_start(conf, service)) return false;
+	Settings required = service;
+	std::vector<Settings> policies;
+	Settings child = r.worker_limits;
+	if (r.worker_alerts.oom) child["memory.events"] = "";
+	required.insert(child.begin(), child.end());
+	if (!name.empty()) {
+		const ResourceGroup &group = groups.find(name)->second;
+		r.names = group.lineage;
+		r.alerts.group_path = group.alerts.group_path;
 	}
-	if (r.alerts.oom || (parent && groups.find(name)->second.alerts.oom))
-		required["memory.events"] = ""; // controller only, never a limit
+	// Every controller needed below must be available all the way down.
+	if (r.alerts.oom) required["memory.events"] = "";
+	for (size_t i = 0; i < r.names.size(); ++i) {
+		const ResourceGroup &g = groups.find(r.names[i])->second;
+		Settings policy = g.limits;
+		if (!master_policy_start(r.names[i], policy)) return false;
+		policies.push_back(policy);
+		required.insert(policy.begin(), policy.end());
+		if (g.alerts.oom) required["memory.events"] = "";
+	}
 	if (!enable(r.instance, required)) return false;
 
 	Changes plan;
-	if (parent) {
-		string group = r.instance + "/group-" + name;
-		if (!make_dir(group)) return false;
-		r.group = group;
-		if (!enable(r.group, required)
-			|| !plan_changes(r.group, *parent, plan)) return false;
+	string dir = r.instance;
+	for (size_t i = 0; i < r.names.size(); ++i) {
+		dir += "/group-" + r.names[i];
+		if (!make_dir(dir)) return false;
+		r.dirs.push_back(dir);
+		// Starting another service must not undo a live group adjustment.
+		ResourceLimits *live = master_live_limits(dir);
+		const Settings &policy = live && live->generation == config_generation
+			? live->effective : policies[i];
+		if (!enable(dir, required) || !plan_changes(dir, policy, plan)) return false;
 	}
-	string path = (r.group.empty() ? r.instance : r.group) + "/" + master_resource_service_id(conf);
+	string path = dir + "/" + master_resource_service_id(conf);
 	if (leaves.count(path) && leaves[path].conf != conf) {
 		acl_msg_error("resource: conflicting service paths for %s", path.c_str());
 		return false;
 	}
 	if (!make_dir(path)) return false;
 	r.leaf = path;
-	if (!plan_changes(r.leaf, limits, plan)
+	if (leaves.count(path) && leaves[path].per_worker != r.per_worker()) {
+		acl_msg_error("stop %s before switching worker isolation", conf);
+		return false;
+	}
+	if (r.per_worker()) {
+		r.worker_alerts.group_path = r.alerts.group_path;
+		// Validate the actual kernel files before committing any shared quota.
+		string probe;
+		if (!enable(path, child) || !create_worker(r, probe)
+			|| rmdir(probe.c_str()) < 0) return false;
+	} else if (!leaves.count(path)) {
+		// An empty service recovered after a crash may still delegate controllers.
+		FILE *fp = fopen((path + "/cgroup.subtree_control").c_str(), "r");
+		if (!fp) return false;
+		char token[64];
+		string disable;
+		while (fscanf(fp, "%63s", token) == 1) disable += string(" -") + token;
+		fclose(fp);
+		if (!disable.empty() && !write_control(path + "/cgroup.subtree_control", disable.substr(1)))
+			return false;
+	}
+	if (!plan_changes(r.leaf, service, plan)
 		|| !apply_changes(plan)) return false;
 	Leaf &leaf = leaves[r.leaf];
 	leaf.conf = conf;
-	leaf.group = r.group;
+	leaf.per_worker = r.per_worker();
+	leaf.dirs = r.dirs;
 	leaf.instance = r.instance;
 	++leaf.users;
-	if (parent) master_monitor_attach(r.group, groups.find(name)->second.alerts);
-	master_monitor_attach(r.leaf, r.alerts);
+	for (size_t i = 0; i < r.names.size(); ++i) {
+		const ResourceGroup &g = groups.find(r.names[i])->second;
+		ResourceLimits *live = master_live_limits(r.dirs[i]);
+		bool fresh = !live || live->generation != config_generation;
+		master_monitor_attach(r.dirs[i], g.alerts, g.limits, config_generation);
+		if (fresh) master_policy_bound(r.names[i], r.dirs[i], policies[i]);
+	}
+	master_monitor_attach(r.leaf, r.alerts, limits, config_generation);
+	master_policy_bound(conf, r.leaf, service);
 	acl_msg_info("resource: %s -> %s", conf, r.leaf.c_str());
 	return true;
 }
 #endif
+
+bool master_merge_limits(Settings &next, const Settings &patch)
+{
+	long long percent = 0, period = 100000;
+	if (next.count("cpu.max")) {
+		const string &cpu = next["cpu.max"];
+		size_t space = cpu.find(' ');
+		if (space != string::npos) period = atoll(cpu.c_str() + space + 1);
+	}
+	if (patch.count("cpu_period_us") && !patch.count("cpu_percent")) return false;
+	for (Settings::const_iterator i = patch.begin(); i != patch.end(); ++i) {
+		if (!quota_key(i->first) || !parse_quota(i->first, i->second.c_str(), next, percent, period))
+			return false;
+	}
+	return finish_quota(next, percent, period);
+}
+
+// Apply a validated layer composition to one bound node.
+int master_apply_limits(const ResourceTarget &t, ResourceSettings &next, const char *&msg)
+{
+#ifdef __linux__
+	ResourceLimits *live = master_live_limits(t.path);
+	if (!live) {
+		msg = "target has no active cgroup";
+		return 409;
+	}
+	std::set<string> changed;
+	const Settings &old = live->effective;
+	for (Settings::const_iterator i = next.begin(); i != next.end(); ++i) {
+		Settings::const_iterator prev = old.find(i->first);
+		if (prev == old.end() || prev->second != i->second) changed.insert(i->first);
+	}
+	for (Settings::const_iterator i = old.begin(); i != old.end(); ++i)
+		if (!next.count(i->first)) changed.insert(i->first);
+	if (changed.count("cpu.max") || changed.count("cpu.max.burst")) {
+		changed.insert("cpu.max");
+		changed.insert("cpu.max.burst");
+	}
+	Changes plan;
+	if (!plan_changes(t.path, next, plan, &changed)) {
+		msg = "controller unavailable or hard limit below current usage";
+		return 409;
+	}
+	bool rollback_failed = false;
+	if (!apply_changes(plan, &rollback_failed)) {
+		msg = rollback_failed ? "rollback failed, inspect live cgroup limits"
+			: "kernel rejected change, previous limits restored";
+		return 500;
+	}
+	live->effective.swap(next);
+	msg = "ok";
+	return 200;
+#else
+	(void) t;
+	(void) next;
+	msg = "requires Linux cgroup v2";
+	return 409;
+#endif
+}
 
 static bool parse_oom_score_adj(ACL_XINETD_CFG_PARSER *cfg, string &score)
 {
@@ -569,12 +773,27 @@ bool master_resource_load(ACL_MASTER_SERV *serv, ACL_XINETD_CFG_PARSER *cfg)
 			serv->conf);
 		return false;
 	}
-	ResourceAlerts alerts;
-	if (!parse_limits(cfg, false, limits, name, affinity, alerts)) {
+	ResourceAlerts alerts, worker;
+	Settings worker_limits;
+	if (!parse_limits(cfg, false, limits, name, affinity, alerts)
+		|| !parse_limits(cfg, false, worker_limits, name, affinity, worker, NULL, true)) {
 		acl_msg_error("invalid resource settings in %s", serv->conf);
 		return false;
 	}
-	if (!alerts.oom && !parent_signal && name.empty() && affinity.empty() && score.empty() && limits.empty()) return true;
+	const char *scope = acl_xinetd_cfg_get(cfg, "master_resource_scope");
+	if (scope && !strcasecmp(scope, "process")) {
+		if (limits.empty() || !worker_limits.empty() || worker.oom
+			|| !worker.address.empty() || !worker.recipients.empty()) {
+			acl_msg_error("process scope requires master limits without master_worker_ overrides");
+			return false;
+		}
+		worker_limits.swap(limits);
+		worker = alerts;
+		alerts = ResourceAlerts();
+		alerts.group = name;
+	}
+	if (worker_limits.empty() && !worker.oom && !alerts.oom && !parent_signal && name.empty() && affinity.empty() && score.empty()
+		&& limits.empty() && !master_policy_saved(serv->conf)) return true;
 	if (!name.empty() && (invalid_groups.count(name) || !groups.count(name))) {
 		acl_msg_error("unknown or invalid resource group %s for %s",
 			name.c_str(), serv->conf);
@@ -585,7 +804,15 @@ bool master_resource_load(ACL_MASTER_SERV *serv, ACL_XINETD_CFG_PARSER *cfg)
 	alerts.conf = serv->conf;
 	alerts.executable = serv->path;
 	if (serv->version) alerts.version = serv->version;
+	alerts.has_workers = !worker_limits.empty() || worker.oom;
 	r->alerts = alerts;
+	worker.conf = alerts.conf;
+	worker.executable = alerts.executable;
+	worker.version = alerts.version;
+	if (worker.address.empty()) worker.address = alerts.address;
+	if (worker.recipients.empty()) worker.recipients = alerts.recipients;
+	r->worker_alerts = worker;
+	r->worker_limits.swap(worker_limits);
 	r->refs = 1;
 	r->parent_signal = parent_signal;
 	r->oom_score_adj.swap(score);
@@ -612,12 +839,13 @@ bool master_resource_prepare(ACL_MASTER_SERV *serv)
 	// The service may have moved groups or dropped all limits since the crash.
 	if (master_resource_blocked(serv->conf)) return false;
 	ACL_MASTER_RESOURCE *r = serv->resource;
-	if (r && (r->alerts.oom || !r->name.empty() || !r->limits.empty())
+	if (r && (r->per_worker() || r->alerts.oom || !r->name.empty() || !r->limits.empty()
+		|| master_policy_saved(serv->conf))
 		&& !prepare(*r, serv->conf, r->name, r->limits)) {
 		acl_msg_error("cannot prepare resource limits for %s", serv->conf);
 		cleanup(*r);
 		r->leaf.clear();
-		r->group.clear();
+		r->dirs.clear();
 		return false;
 	}
 #else
@@ -626,7 +854,62 @@ bool master_resource_prepare(ACL_MASTER_SERV *serv)
 	return true;
 }
 
-bool master_resource_join(const ACL_MASTER_RESOURCE *r)
+bool master_worker_prepare(const ACL_MASTER_RESOURCE *r, string &dir)
+{
+#ifdef __linux__
+	if (r && r->per_worker()) {
+		if (!create_worker(*r, dir)) return false;
+		// Take the OOM baseline before the child can allocate memory.
+		master_monitor_attach(dir, r->worker_alerts, r->worker_limits, config_generation);
+	}
+#else
+	(void) r;
+	(void) dir;
+#endif
+	return true;
+}
+
+void master_worker_started(const ACL_MASTER_RESOURCE *r, const string &dir, int pid)
+{
+#ifdef __linux__
+	if (dir.empty()) return;
+	if (pid < 0) {
+		master_monitor_detach(dir);
+		rmdir(dir.c_str());
+		return;
+	}
+	ResourceTarget &t = workers[pid];
+	t.pid = pid;
+	t.path = dir;
+	t.group = r->name;
+	t.group_path = r->alerts.group_path;
+	t.conf = r->alerts.conf;
+	t.score = r->oom_score_adj;
+	t.workers = 1;
+	master_monitor_set_pid(dir, pid);
+#else
+	(void) r;
+	(void) dir;
+	(void) pid;
+#endif
+}
+
+void master_worker_exit(int pid)
+{
+#ifdef __linux__
+	Workers::iterator it = workers.find(pid);
+	if (it == workers.end()) return;
+	const string &dir = it->second.path;
+	master_policy_end(master_policy_key(it->second));
+	master_monitor_detach(dir);
+	if (rmdir(dir.c_str()) < 0 && errno != ENOENT) master_resource_retired(dir);
+	workers.erase(it);
+#else
+	(void) pid;
+#endif
+}
+
+bool master_resource_join(const ACL_MASTER_RESOURCE *r, const string &worker)
 {
 #ifdef __linux__
 	// Set the worker's score before migration and privilege drop. Lowering
@@ -640,8 +923,10 @@ bool master_resource_join(const ACL_MASTER_RESOURCE *r)
 		return false;
 	}
 	// Writing 0 migrates only the calling worker, never the master.
-	return r->leaf.empty() || write_control(r->leaf + "/cgroup.procs", "0");
+	const string &dir = worker.empty() ? r->leaf : worker;
+	return dir.empty() || write_control(dir + "/cgroup.procs", "0");
 #else
+	(void) worker;
 	(void) r;
 	return false;
 #endif
@@ -680,7 +965,8 @@ void master_resource_release(ACL_MASTER_RESOURCE *r)
 {
 	if (!r || --r->refs) return;
 #ifdef __linux__
-	master_monitor_detach(r->group);
+	for (size_t i = r->dirs.size(); i > 0; --i)
+		master_monitor_detach(r->dirs[i - 1]);
 	master_monitor_detach(r->leaf);
 	if (!r->leaf.empty() && --leaves[r->leaf].users == 0) {
 		leaves.erase(r->leaf);
@@ -698,6 +984,8 @@ void master_resource_shutdown()
 #ifdef __linux__
 	for (int pass = 0; !leaves.empty() && pass < 26; ++pass) {
 		if (pass) usleep(20000);
+		for (Workers::iterator w = workers.begin(); w != workers.end(); ++w)
+			rmdir(w->second.path.c_str());
 		std::map<string, Leaf>::iterator it = leaves.begin();
 		while (it != leaves.end()) {
 			if (rmdir(it->first.c_str()) < 0 && errno != ENOENT) {
@@ -705,7 +993,7 @@ void master_resource_shutdown()
 				continue;
 			}
 			const Leaf &leaf = it->second;
-			if (!leaf.group.empty()) rmdir(leaf.group.c_str());
+			remove_groups(leaf.dirs);
 			rmdir(leaf.instance.c_str());
 			leaves.erase(it++);
 		}
@@ -719,8 +1007,12 @@ void master_resource_targets(std::vector<ResourceTarget> &targets)
 	Index by_group, by_service;
 	for (std::map<string, ResourceGroup>::const_iterator it = groups.begin();
 		it != groups.end(); ++it) {
-		if (!invalid_groups.count(it->first)) by_group[it->first].group = it->first;
+		if (invalid_groups.count(it->first)) continue;
+		ResourceTarget &node = by_group[it->second.alerts.group_path];
+		node.group = it->first;
+		node.group_path = it->second.alerts.group_path;
 	}
+	std::set<string> bound;
 	for (ACL_MASTER_SERV *s = acl_var_master_head; s; s = s->next) {
 		ResourceTarget &item = by_service[s->conf];
 		item.conf = s->conf;
@@ -729,17 +1021,30 @@ void master_resource_targets(std::vector<ResourceTarget> &targets)
 		if (!r) continue;
 		item.path = r->leaf;
 		item.score = r->oom_score_adj;
-		if (!r->name.empty()) {
-			item.group = r->name;
-			ResourceTarget &parent = by_group[r->name];
-			parent.group = r->name;
-			parent.path = r->group;
-			parent.workers += item.workers;
-			++parent.services;
+		item.group = r->name;
+		item.group_path = r->alerts.group_path;
+		string prefix;
+		for (size_t i = 0; i < r->dirs.size(); ++i) {
+			if (i) prefix += "/";
+			prefix += r->names[i];
+			ResourceTarget &node = by_group[prefix];
+			node.group = r->names[i];
+			node.group_path = prefix;
+			node.path = r->dirs[i];
+			node.workers += item.workers;
+			++node.services;
+			if (i + 1 == r->dirs.size()) ++node.direct_services;
+			bound.insert(node.group);
 		}
 	}
-	for (Index::iterator i = by_group.begin(); i != by_group.end(); ++i)
+	for (Index::iterator i = by_group.begin(); i != by_group.end(); ++i) {
+		if (i->second.path.empty() && bound.count(i->second.group)) continue;
 		targets.push_back(i->second);
+	}
 	for (Index::iterator i = by_service.begin(); i != by_service.end(); ++i)
 		targets.push_back(i->second);
+#if defined(__linux__)
+	for (Workers::const_iterator w = workers.begin(); w != workers.end(); ++w)
+		targets.push_back(w->second);
+#endif
 }

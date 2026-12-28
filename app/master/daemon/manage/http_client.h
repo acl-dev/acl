@@ -37,6 +37,11 @@ public:
 	bool handle_resource_alerts();
 	bool handle_resource_history();
 	bool handle_resource_stat();
+	bool handle_resource_overrides();
+	bool handle_resource_audit();
+	bool handle_resource_set();
+	bool handle_resource_reset();
+	bool resource_change(const char *, bool);
 	bool handle_stat(void);
 	bool handle_kill(void);
 	bool handle_stop(void);

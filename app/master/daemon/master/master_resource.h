@@ -4,6 +4,7 @@
 #include "master.h"
 #include <string>
 
+enum { MASTER_GROUP_DEPTH = 16 };
 void master_resource_recover();
 void master_resource_start_cleanup();
 bool master_resource_parent_check(const ACL_MASTER_RESOURCE *);
@@ -20,7 +21,10 @@ void master_resource_groups_load();
 void master_resource_shutdown();
 bool master_resource_load(ACL_MASTER_SERV *, ACL_XINETD_CFG_PARSER *);
 bool master_resource_prepare(ACL_MASTER_SERV *);
-bool master_resource_join(const ACL_MASTER_RESOURCE *);
+bool master_worker_prepare(const ACL_MASTER_RESOURCE *, std::string &);
+void master_worker_started(const ACL_MASTER_RESOURCE *, const std::string &, int);
+void master_worker_exit(int);
+bool master_resource_join(const ACL_MASTER_RESOURCE *, const std::string &);
 ACL_MASTER_RESOURCE *master_resource_retain(ACL_MASTER_RESOURCE *);
 void master_resource_release(ACL_MASTER_RESOURCE *);
 

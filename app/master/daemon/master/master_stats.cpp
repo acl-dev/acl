@@ -3,6 +3,7 @@
 #include "master_params.h"
 #include "master_stats.h"
 #include <map>
+#include <algorithm>
 #include <sys/stat.h>
 #include <time.h>
 
@@ -47,8 +48,14 @@ void ratio(json_node &node, const char *key, double percent)
 void notify(const ResourceAlerts &policy, const char *event)
 {
 	string desc = "resource scope=";
-	desc += policy.is_group ? "group" : "service";
+	desc += policy.kind();
 	desc += " group=" + policy.group + " " + event;
+	if (policy.pid) {
+		char id[32];
+		snprintf(id, sizeof(id), " worker_pid=%d", policy.pid);
+		desc += id;
+	}
+	if (policy.group_path.find('/') != string::npos) desc += " group_path=" + policy.group_path;
 	acl_msg_warn("%s conf=%s", desc.c_str(), policy.conf.c_str());
 	if (policy.address.empty()) return;
 	// Do not retain unbounded notifications when the monitor is offline.
@@ -120,9 +127,9 @@ struct Alerts {
 		if (!baseline.empty() && now["oom"] == baseline["oom"]
 			&& now["oom_kill"] == baseline["oom_kill"]
 			&& counter(now, "oom_group_kill") == counter(baseline, "oom_group_kill")) return;
-		// Group events include descendants. Keep a separate local counter to
+		// Parent events include descendants. Keep a separate local counter to
 		// identify which limit fired, even when the victim is in another leaf.
-		if (policy.is_group) {
+		if (policy.is_group || policy.has_workers) {
 			Counters local = read_counters(dir + "/memory.events.local");
 			if (local.count("oom")) now["local_oom"] = local["oom"];
 		} else {
@@ -176,6 +183,7 @@ struct Alerts {
 // A single monotonic sample window is shared by all clients. Polling the
 // HTTP endpoint never advances the baseline or sleeps in the event loop.
 struct Sample {
+	ResourceLimits limits;
 	Alerts alerts;
 	unsigned refs;
 	ino_t inode;
@@ -317,15 +325,34 @@ void pressure(json_node &node, const string &dir, const char *resource)
 }
 } // namespace
 
-void master_monitor_attach(const string &path, const ResourceAlerts &policy)
+ResourceLimits *master_live_limits(const string &path)
+{
+	Samples::iterator it = samples.find(path);
+	struct stat st;
+	if (it == samples.end() || lstat(path.c_str(), &st) || !S_ISDIR(st.st_mode)
+		|| it->second.inode != st.st_ino) return NULL;
+	return &it->second.limits;
+}
+
+void master_monitor_attach(const string &path, const ResourceAlerts &policy,
+	const ResourceSettings &limits, unsigned generation)
 {
 	if (path.empty()) return;
 	Sample &sample = samples[path];
+	if (!policy.is_group || sample.limits.generation != generation) {
+		sample.limits.configured = sample.limits.effective = limits;
+		sample.limits.generation = generation;
+	}
 	sample.alerts.configure(path, policy);
 	if (++sample.refs == 1) {
 		sample.update(path);
 		schedule();
 	}
+}
+
+void master_monitor_set_pid(const string &path, int pid)
+{
+	samples.find(path)->second.alerts.policy.pid = pid;
 }
 
 void master_monitor_detach(const string &path)
@@ -336,6 +363,8 @@ void master_monitor_detach(const string &path)
 		struct stat st;
 		if (it->second.alerts.policy.oom && !stat(path.c_str(), &st)
 			&& st.st_ino == it->second.inode) it->second.alerts.events(path);
+		const ResourceAlerts &owner = it->second.alerts.policy;
+		if (!owner.pid) master_policy_end(owner.is_group ? owner.group : owner.conf, path);
 		samples.erase(it);
 	}
 }
@@ -344,10 +373,19 @@ void master_monitor_detach(const string &path)
 void master_resource_stats(const ResourceTarget &target, json_node &node, bool detail)
 {
 	bool group = target.conf.empty();
-	node.add_text("kind", group ? "group" : "service");
+	if (target.pid) node.add_number("pid", target.pid);
+	node.add_text("kind", target.pid ? "worker" : group ? "group" : "service");
 	node.add_text("group", target.group.c_str());
 	node.add_number("proc_total", target.workers);
-	if (group) node.add_number("services", target.services);
+	if (!target.group_path.empty()) {
+		node.add_text("group_path", target.group_path.c_str());
+		node.add_text("parent_group", target.parent_group().c_str());
+		node.add_number("group_depth", 1 + std::count(target.group_path.begin(), target.group_path.end(), '/'));
+	}
+	if (group) {
+		node.add_number("services", target.services);
+		node.add_number("direct_services", target.direct_services);
+	}
 	else {
 		node.add_text("conf", target.conf.c_str());
 		if (target.score.empty()) node.add_null("oom_score_adj");
@@ -384,6 +422,12 @@ void master_resource_stats(const ResourceTarget &target, json_node &node, bool d
 	metric(node, "oom_kill", counter(memory, "oom_kill"));
 	metric(node, "oom_group_kill", counter(memory, "oom_group_kill"));
 	if (!detail) return;
+	master_policy_info(target, node);
+	if (it != samples.end() && it->second.limits.effective != it->second.limits.configured)
+		node.add_number("runtime_override", 1);
+	scalar(node, dir, "memory.low", "memory_low");
+	scalar(node, dir, "memory.min", "memory_min");
+	scalar(node, dir, "memory.oom.group", "memory_oom_group");
 
 	Counters cpu = read_counters(dir + "/cpu.stat");
 	metric(node, "cpu_usage_usec", counter(cpu, "usage_usec"));

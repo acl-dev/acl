@@ -73,7 +73,13 @@ static bool service_name(const string &name)
 		&& name.find_first_not_of("0123456789abcdef", 8) == string::npos;
 }
 
-static void discover(const string &dir, bool instance)
+static bool worker_name(const string &name)
+{
+	return name.size() == 23 && name.compare(0, 7, "worker-") == 0
+		&& name.find_first_not_of("0123456789abcdef", 7) == string::npos;
+}
+
+static void discover(const string &dir, unsigned depth, bool service = false)
 {
 	DIR *dp = opendir(dir.c_str());
 	if (!dp) {
@@ -87,14 +93,20 @@ static void discover(const string &dir, bool instance)
 			break;
 		}
 		string name = entry->d_name;
-		bool group = instance && name.compare(0, 6, "group-") == 0
+		bool group = name.compare(0, 6, "group-") == 0
 			&& master_resource_valid_group(name.substr(6));
-		if (!group && !service_name(name)) continue;
+		if (service ? !worker_name(name) : (!group && !service_name(name))) continue;
 		string path = dir + "/" + name;
 		if (!trusted_dir(path)) {
 			acl_msg_fatal("resource: untrusted cgroup %s", path.c_str());
 		}
-		if (group) discover(path, false);
+		if (group) {
+			if (depth >= MASTER_GROUP_DEPTH)
+				acl_msg_fatal("resource: excessive group nesting in %s", path.c_str());
+			discover(path, depth + 1);
+		} else if (!service) {
+			discover(path, depth, true);
+		}
 		pending.insert(path);
 	}
 	closedir(dp);
@@ -102,7 +114,8 @@ static void discover(const string &dir, bool instance)
 
 static bool is_leaf(const string &path)
 {
-	return service_name(path.substr(path.rfind('/') + 1));
+	string name = path.substr(path.rfind('/') + 1);
+	return service_name(name) || worker_name(name);
 }
 
 #if defined(SYS_pidfd_open) && defined(SYS_pidfd_send_signal)
@@ -230,10 +243,15 @@ void master_resource_retired(const string &path)
 {
 	string parent = path.substr(0, path.rfind('/'));
 	pending.insert(path);
-	pending.insert(parent);
-	if (!parent.compare(parent.rfind('/') + 1, 6, "group-")) {
-		pending.insert(parent.substr(0, parent.rfind('/')));
+	if (service_name(parent.substr(parent.rfind('/') + 1))) {
+		pending.insert(parent);
+		parent.erase(parent.rfind('/'));
 	}
+	while (!parent.compare(parent.rfind('/') + 1, 6, "group-")) {
+		pending.insert(parent);
+		parent.erase(parent.rfind('/'));
+	}
+	pending.insert(parent);
 	schedule_cleanup();
 }
 
@@ -281,7 +299,7 @@ void master_resource_recover()
 	if (!master_resource_lock() || !trusted_dir(instance)) {
 		acl_msg_fatal("resource: cannot safely recover instance %s", instance.c_str());
 	}
-	discover(instance, true);
+	discover(instance, 0);
 	pending.insert(instance);
 	Paths live;
 	for (Paths::iterator it = pending.begin(); it != pending.end(); ++it) {

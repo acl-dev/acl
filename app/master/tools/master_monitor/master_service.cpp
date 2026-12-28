@@ -72,7 +72,7 @@ void master_service::handle(const acl::string& data)
 		std::istringstream fields(info);
 		std::string type, scope, group, state;
 		if (!(fields >> type >> scope >> group >> state) || !conf || !*conf
-			|| (scope != "scope=group" && scope != "scope=service")
+			|| (scope != "scope=group" && scope != "scope=service" && scope != "scope=worker")
 			|| group.find("group=") != 0 || (state != "event=high"
 			&& state != "event=recovered" && state != "event=oom")) {
 			logger_warn("invalid resource alert");
@@ -85,6 +85,22 @@ void master_service::handle(const acl::string& data)
 			.add_text("event", state.substr(6).c_str())
 			.add_text("conf", conf).add_text("path", path ? path : "")
 			.add_text("rcpt", rcpt ? rcpt : "").add_text("info", info);
+		std::string token;
+		long long worker_pid = 0;
+		while (fields >> token) {
+			if (scope == "scope=worker" && token.find("worker_pid=") == 0) {
+				const char *id = token.c_str() + 11;
+				if (worker_pid || id[strspn(id, "0123456789")]) return;
+				worker_pid = strtoll(id, NULL, 10);
+			}
+			if (token.find("group_path=") == 0) {
+				root.add_text("group_path", token.substr(11).c_str());
+			}
+		}
+		if (scope == "scope=worker") {
+			if (worker_pid <= 0 || worker_pid > 2147483647) return;
+			root.add_number("pid", worker_pid);
+		}
 		const acl::string &body = root.to_string();
 		logger("resource_alert=|%s|", body.c_str());
 		if (resource_manager && *resource_manager) {

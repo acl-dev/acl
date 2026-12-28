@@ -166,7 +166,7 @@ static void prepare_child_fds(ACL_MASTER_SERV *serv)
 	}
 }
 
-static void start_child(ACL_MASTER_SERV *serv)
+static void start_child(ACL_MASTER_SERV *serv, const std::string &worker)
 {
 	const char *myname = "start_child";
 	int n, i;
@@ -227,7 +227,7 @@ static void start_child(ACL_MASTER_SERV *serv)
 		}
 	}
 
-	if (serv->resource && !master_resource_join(serv->resource)) {
+	if (serv->resource && !master_resource_join(serv->resource, worker)) {
 		acl_msg_error("cannot apply resource limits for %s", serv->conf);
 		_exit(1);
 	}
@@ -293,6 +293,11 @@ void acl_master_spawn(ACL_MASTER_SERV *serv)
 	 * Create a child process and connect parent and
 	 * child via the status pipe.
 	 */
+	std::string worker;
+	if (!master_worker_prepare(serv->resource, worker)) {
+		master_throttle(serv);
+		return;
+	}
 	master_generation += 1;
 	switch (pid = fork()) {
 
@@ -302,6 +307,7 @@ void acl_master_spawn(ACL_MASTER_SERV *serv)
 	 */
 	case -1:
 		acl_msg_warn("%s: fork: %s -- throttling", myname, strerror(errno));
+		master_worker_started(serv->resource, worker, -1);
 		master_throttle(serv);
 		break;
 
@@ -311,13 +317,17 @@ void acl_master_spawn(ACL_MASTER_SERV *serv)
 	 * Disable exit handlers: they should be executed by the parent only.
 	 */
 	case 0:  /* child process */
+		// A reload can stop a worker before exec. The inherited master
+		// handler ignores subsequent SIGTERM, which would survive exec.
+		if (signal(SIGTERM, SIG_DFL) == SIG_ERR || acl_var_master_stopped)
+			_exit(1);
 		/* We should reopen the master's log file to avoid dead lock
 		 * when calling pthread_mutex_lock before writing to log file
 		 * which was created by the parent process.
 		 */
 		acl_msg_close();
 		acl_msg_open(acl_var_master_log_file, "master-child");
-		start_child(serv);
+		start_child(serv, worker);
 
 		/* NOTREACHED */
 		exit(1);
@@ -334,6 +344,7 @@ void acl_master_spawn(ACL_MASTER_SERV *serv)
 		}
 		proc = (ACL_MASTER_PROC *) acl_mycalloc(1, sizeof(ACL_MASTER_PROC));
 		proc->serv      = serv;
+		master_worker_started(serv->resource, worker, pid);
 		proc->resource  = master_resource_retain(serv->resource);
 		proc->pid       = pid;
 		proc->gen       = master_generation;
@@ -396,6 +407,7 @@ static void master_delete_child(ACL_MASTER_PROC *proc)
 	acl_binhash_delete(acl_var_master_child_table, (void *) &proc->pid,
 		sizeof(proc->pid), (void (*) (void *)) 0);
 	acl_ring_detach(&proc->me);
+	master_worker_exit(proc->pid);
 	master_resource_release(proc->resource);
 	acl_myfree(proc);
 }

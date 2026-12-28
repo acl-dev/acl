@@ -13,7 +13,8 @@ struct Metric {
 
 // Keep Prometheus units independent of the JSON management protocol.
 const Metric metrics[] = {
-	{"services", "services", "Registered services in a resource group.", 1},
+	{"services", "services", "Registered services in a resource group and its descendants.", 1},
+	{"direct_services", "direct_services", "Registered services directly assigned to a group.", 1},
 	{"proc_total", "workers", "Workers managed directly by acl_master.", 1},
 	{"cpu_usage_percent", "cpu_usage_cores", "CPU cores used during the last sample interval.", 100},
 	{"cpu_limit_percent", "cpu_limit_cores", "Finite CPU quota in logical cores.", 100},
@@ -100,21 +101,37 @@ void master_prometheus(acl::string &body)
 	master_alerts(alerts);
 	typedef std::map<std::pair<string, string>, unsigned> Counts;
 	Counts counts;
+	std::map<int, unsigned> worker_counts;
 	for (size_t i = 0; i < alerts.size(); ++i) {
 		const ResourceEvent &e = alerts[i];
-		++counts[std::make_pair(e.group, e.kind == "group" ? string() : e.conf)];
+		if (e.pid) ++worker_counts[e.pid];
+		else ++counts[std::make_pair(e.group_path, e.kind == "group" ? string() : e.conf)];
 	}
 	for (size_t i = 0; i < targets.size(); ++i) {
 		const ResourceTarget &t = targets[i];
-		const string labels = string("kind=\"") + (t.conf.empty() ? "group" : "service")
+		string labels = string("kind=\"") + (t.pid ? "worker" : t.conf.empty() ? "group" : "service")
 			+ "\",group=\"" + escape_label(t.group) + "\",conf=\"" + escape_label(t.conf) + "\"";
+		// Keep all existing flat series stable. A separate hierarchy metric
+		// also describes roots and inactive groups without a live cgroup.
+		if (t.pid) {
+			char id[32];
+			snprintf(id, sizeof(id), ",pid=\"%d\"", t.pid);
+			labels += id;
+		}
+		if (t.group_path.find('/') != string::npos)
+			labels += ",group_path=\"" + escape_label(t.group_path) + "\"";
 		acl::json snapshot;
 		acl::json_node &row = snapshot.get_root();
 		master_resource_stats(t, row, true);
+		if (t.conf.empty()) {
+			emit(families, "group_depth", "Group nesting depth, starting at one.",
+				"group=\"" + escape_label(t.group) + "\",parent_group=\"" + escape_label(t.parent_group())
+				+ "\",group_path=\"" + escape_label(t.group_path) + "\"", row["group_depth"]->get_text());
+		}
 		emit(families, "info", "Resource identity and current binding state.",
 			labels + ",state=\"" + row["state"]->get_text() + "\"", "1");
 		char count[32];
-		snprintf(count, sizeof(count), "%u", counts[std::make_pair(t.group, t.conf)]);
+		snprintf(count, sizeof(count), "%u", t.pid ? worker_counts[t.pid] : counts[std::make_pair(t.group_path, t.conf)]);
 		emit(families, "active_alerts", "Active threshold violations.", labels, count);
 		for (size_t n = 0; n < sizeof(metrics) / sizeof(metrics[0]); ++n)
 			sample(families, row, metrics[n], labels);

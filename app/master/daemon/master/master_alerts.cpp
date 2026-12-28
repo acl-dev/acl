@@ -15,25 +15,27 @@ using std::string;
 using acl::json_node;
 
 ResourceEvent::ResourceEvent()
-: timestamp(0), usage(0), threshold(0), oom(0), kills(0), groups(0), local(0) {}
+: pid(0), timestamp(0), usage(0), threshold(0), oom(0), kills(0), groups(0), local(0) {}
 
 ResourceEvent::ResourceEvent(const ResourceAlerts &p, const char *state,
 	const char *name, double value, int limit, long long when)
-: timestamp(when), kind(p.is_group ? "group" : "service"), group(p.group),
-  conf(p.conf), event(state), metric(name), usage(value), threshold(limit),
+: pid(p.pid), timestamp(when), kind(p.kind()), group(p.group),
+  group_path(p.group_path), conf(p.conf), event(state), metric(name), usage(value), threshold(limit),
   oom(0), kills(0), groups(0), local(0) {}
 
 ResourceEvent::ResourceEvent(const ResourceAlerts &p, long long count,
 	long long killed, long long whole, long long here)
-: timestamp(time(NULL)), kind(p.is_group ? "group" : "service"), group(p.group),
-  conf(p.conf), event("oom"), metric("memory"), usage(0), threshold(0),
+: pid(p.pid), timestamp(time(NULL)), kind(p.kind()), group(p.group),
+  group_path(p.group_path), conf(p.conf), event("oom"), metric("memory"), usage(0), threshold(0),
   oom(count), kills(killed), groups(whole), local(here) {}
 
 void ResourceEvent::write(json_node &row) const
 {
+	if (pid) row.add_number("pid", pid);
 	row.add_number("timestamp", timestamp).add_text("kind", kind.c_str())
 		.add_text("group", group.c_str()).add_text("conf", conf.c_str())
 		.add_text("event", event.c_str()).add_text("metric", metric.c_str());
+	if (group_path.find('/') != string::npos) row.add_text("group_path", group_path.c_str());
 	if (event == "oom") {
 		row.add_number("oom_delta", oom).add_number("oom_kill_delta", kills)
 			.add_number("oom_group_kill_delta", groups).add_number("local_oom_delta", local);
@@ -79,11 +81,16 @@ bool decode(const char *line, ResourceEvent &e)
 	json_node &row = json.get_root();
 	e.timestamp = number(row, "timestamp");
 	e.kind = field(row, "kind");
+	long long pid = e.kind == "worker" ? number(row, "pid") : 0;
+	if (pid < 0 || pid > 2147483647) return false;
+	e.pid = (int) pid;
 	e.conf = field(row, "conf");
 	e.group = field(row, "group");
+	e.group_path = field(row, "group_path");
+	if (e.group_path.empty()) e.group_path = e.group;
 	e.event = field(row, "event");
 	e.metric = field(row, "metric");
-	if (e.timestamp < 1 || e.conf.empty() || (e.kind != "group" && e.kind != "service"))
+	if (e.timestamp < 1 || e.conf.empty() || (!e.pid && e.kind != "group" && e.kind != "service"))
 		return false;
 	if (e.event == "oom") {
 		e.oom = number(row, "oom_delta");

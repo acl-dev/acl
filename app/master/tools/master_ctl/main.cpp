@@ -189,6 +189,16 @@ static void print_servers(const std::vector<serv_info_t>& servers, bool verbose)
 	}
 }
 
+static bool do_resource_change(const std::vector<acl::string>& args, const char* addr, const char*)
+{
+	if (args.size() < 2) return false;
+	acl::string cmd = args[0];
+	cmd.lower();
+	std::vector<std::string> limits;
+	for (size_t i = 2; i < args.size(); ++i) limits.push_back(args[i].c_str());
+	return resource_query(addr, cmd.c_str(), args[1].c_str(), false, 0, limits);
+}
+
 static bool do_resource_list(const std::vector<acl::string>&, const char* addr, const char*)
 {
 	return resource_query(addr, "resource_list", NULL, false, 0);
@@ -643,10 +653,14 @@ static bool do_help(const std::vector<acl::string>&, const char*, const char*)
 	println("reload", "reload one service");
 	println("signal", "signal one service");
 	println("master_config", "get master's configure entries");
-	println("resource_alerts", "active alerts [group or absolute service path]");
-	println("resource_history", "recent events [group or absolute service path]");
-	println("resource_list", "list resource groups and services");
-	println("resource_stat", "show metrics for a group or absolute service path");
+	println("resource_alerts", "active alerts [group, absolute service path or pid:NUMBER]");
+	println("resource_history", "recent events [group, absolute service path or pid:NUMBER]");
+	println("resource_list", "list resource groups, services and isolated workers");
+	println("resource_overrides", "show quota overrides [TARGET]");
+	println("resource_audit", "show quota changes [TARGET]");
+	println("resource_set", "TARGET key=value ... [mode=permanent|temporary|timed] [ttl=seconds] [reason=text]");
+	println("resource_reset", "TARGET [mode=temporary|permanent|timed|all] [reason=text]");
+	println("resource_stat", "show metrics for a group, absolute service path or pid:NUMBER");
 	println_underline("timeout", "show one service's running status");
 
 	return true;
@@ -706,6 +720,10 @@ static struct {
 	{ "resource_alerts", '\0', false, do_resource_events },
 	{ "resource_history", '\0', false, do_resource_events },
 	{ "resource_list", '\0', false, do_resource_list },
+	{ "resource_overrides", '\0', false, do_resource_events },
+	{ "resource_audit", '\0', false, do_resource_events },
+	{ "resource_set", '\0', false, do_resource_change },
+	{ "resource_reset", '\0', false, do_resource_change },
 	{ "resource_stat", '\0', false, do_resource_stat },
 	{ "list",		'l',	false,	do_list			},
 	{ "stat",		's',	true,	do_stat			},
@@ -789,8 +807,11 @@ static void usage(const char* procname)
 	printf("usage: %s -h[help]\r\n"
 		" -s master_manage_addr[default: /opt/soft/acl-master/var/public/master.sock]\r\n"
 		" -f service_path\r\n"
-		" -a resource_list | -a resource_stat [-g group | -f service_path]\r\n"
-		" -a resource_alerts | -a resource_history [-g group | -f service_path]\r\n"
+		" -a resource_list | -a resource_stat [-g group | -f service_path | pid:NUMBER]\r\n"
+		" -a resource_alerts | -a resource_history [-g group | -f service_path | pid:NUMBER]\r\n"
+		" resource_set TARGET key=value ... [mode=temporary|permanent|timed] [ttl=seconds] [reason=text]\r\n"
+		" resource_reset TARGET [mode=all|temporary|permanent|timed] [reason=text]\r\n"
+		" resource_overrides [TARGET] | resource_audit [TARGET] (group, absolute path or pid:NUMBER)\r\n"
 		" resource queries also accept -j (JSON) and -w seconds (repeat)\r\n"
 		" -t timeout[waiting the result from master, default: 0]\r\n"
 		" -a cmd[list|stat|start|stop|reload|restart|signal]\r\n"
@@ -865,9 +886,13 @@ int main(int argc, char* argv[])
 
 	if (action.empty() && optind < argc && (!strcmp(argv[optind], "resource_list")
 		|| !strcmp(argv[optind], "resource_alerts") || !strcmp(argv[optind], "resource_history")
+		|| !strcmp(argv[optind], "resource_overrides") || !strcmp(argv[optind], "resource_audit")
+		|| !strcmp(argv[optind], "resource_set") || !strcmp(argv[optind], "resource_reset")
 		|| !strcmp(argv[optind], "resource_stat"))) action = argv[optind++];
 	action.lower();
-	if (action == "resource_list" || action == "resource_stat"
+	if (action == "resource_set" || action == "resource_reset"
+		|| action == "resource_overrides" || action == "resource_audit"
+		|| action == "resource_list" || action == "resource_stat"
 		|| action == "resource_alerts" || action == "resource_history") {
 		if ((!filepath.empty() && !group.empty()) || (!group.empty() && group[0] == '/')
 			|| (!filepath.empty() && filepath[0] != '/')) {
@@ -876,11 +901,14 @@ int main(int argc, char* argv[])
 		}
 		const char *selector = group.empty() ? filepath.c_str() : group.c_str();
 		if (!*selector && optind < argc) selector = argv[optind++];
+		std::vector<std::string> limits;
+		if (action == "resource_set" || action == "resource_reset")
+			while (optind < argc) limits.push_back(argv[optind++]);
 		if (optind != argc || (action == "resource_list" && *selector)) {
 			usage(argv[0]);
 			return 1;
 		}
-		return resource_query(addr, action.c_str(), selector, json_output, interval) ? 0 : 1;
+		return resource_query(addr, action.c_str(), selector, json_output, interval, limits) ? 0 : 1;
 	}
 
         acl::log::stdout_open(true);

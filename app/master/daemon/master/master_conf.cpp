@@ -125,6 +125,7 @@ static void master_scan_services(void)
 	/* create the global acl_var_master_global_event */
 	acl_master_service_init();
 	master_history_configure();
+	master_policy_tick();
 
 	/* create the global acl_var_master_child_table */
 	acl_master_spawn_init();
