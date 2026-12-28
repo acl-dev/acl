@@ -1,4 +1,4 @@
-%define release_id 7
+%define release_id 8
 
 Summary: acl master framework
 Name:           acl-master
@@ -25,6 +25,8 @@ acl master framework
 %define HAS_SYSTEMD %( if [ -f /usr/lib/systemd/systemd -a -d /usr/lib/systemd/system ]; then echo "1" ; else echo "0"; fi )
 
 make -j 4
+make -j 4 -C app/master/tools/master_ctld
+make -j 4 -C app/master/tools/master_monitor
 make -j 4 -C app/master/tools/master_web
 
 %install
@@ -79,7 +81,11 @@ fi
 %config(noreplace) /opt/soft/acl-master/conf/main.cf.cn
 %dir /opt/soft/acl-master/conf/service
 %config(noreplace) /opt/soft/acl-master/conf/service/master_web.cf
+%config(noreplace) /opt/soft/acl-master/conf/service/master_ctld.cf
+%config(noreplace) /opt/soft/acl-master/conf/service/master_monitor.cf
 /opt/soft/acl-master/libexec/acl_master
+/opt/soft/acl-master/libexec/master_ctld
+/opt/soft/acl-master/libexec/master_monitor
 /opt/soft/acl-master/sbin
 /opt/soft/acl-master/sh
 /opt/soft/acl-master/var
@@ -91,6 +97,9 @@ fi
 %endif
 
 %changelog
+* Mon Dec 28 2026 shuxin.zheng@qq.com 3.5.5-8
+- Package master_ctld and master_monitor with local service defaults.
+
 * Mon Dec 28 2026 shuxin.zheng@qq.com 3.5.5-7
 - Restore missing configuration files during DEB reinstallation.
 

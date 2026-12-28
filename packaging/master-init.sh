@@ -45,7 +45,9 @@ if missing "$access.configs"; then
         set -C
         {
             echo "local main $prefix/conf/main.cf"
-            echo "local master_web $prefix/conf/service/master_web.cf"
+            for service in master_web master_ctld master_monitor; do
+                echo "local $service $prefix/conf/service/$service.cf"
+            done
         } > "$access.configs"
     )
 fi

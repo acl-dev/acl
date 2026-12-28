@@ -149,10 +149,13 @@ function build_acl_master() {
             chmod 644 "${dst}" || true
         done
     fi
+    make -j 4 -C app/master/tools/master_ctld
+    make -j 4 -C app/master/tools/master_monitor
     make -j 4 -C app/master/tools/master_web
     sh packaging/stage-master.sh "${root_dir}"
     # Installer replaces payload files on upgrade. Ship only templates.
-    for file in main.cf main.cf.cn service/master_web.cf; do
+    for file in main.cf main.cf.cn service/master_web.cf \
+        service/master_ctld.cf service/master_monitor.cf; do
         mv "${conf_path}/$file" "${conf_path}/${file##*/}.default"
     done
 }

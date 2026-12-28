@@ -8,8 +8,10 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.parse import urlencode
 
 PREFIX = '/opt/soft/acl-master'
+SERVICES = ('master_web', 'master_ctld', 'master_monitor')
 
 
 def api(port, token, cmd, expected=200, **data):
@@ -28,9 +30,39 @@ def api(port, token, cmd, expected=200, **data):
         conn.close()
 
 
+def check_services(home):
+    public = home / 'var/public'
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(5)
+        client.connect(str(public / 'master_ctld.sock'))
+        client.sendall(b'GET / HTTP/1.0\r\nHost: localhost\r\n\r\n')
+        with http.client.HTTPResponse(client) as response:
+            response.begin()
+            assert response.status == 200
+            assert b'master_ctld' in response.read()
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(5)
+        client.connect(str(public / 'monitor.sock'))
+        msg = urlencode(dict(path='/bin/true', conf='/test/packaged.cf',
+                             ver='none', pid=0, rcpt='admin@localhost',
+                             info='resource scope=service group= event=high '
+                                  'metric=memory usage_percent=90'))
+        client.sendall((msg.replace('+', '%20') + '\r\n').encode())
+    log = home / 'var/log/master_monitor'
+    for _ in range(60):
+        if log.exists() and any('resource_alert=' in line and
+                                'packaged.cf' in line for line in
+                                log.read_text(errors='replace').splitlines()):
+            print('master_ctld HTTP and master_monitor resource alert OK')
+            return
+        time.sleep(.1)
+    raise AssertionError('master_monitor did not log the test alert')
+
+
 def exercise(call, home):
+    check_services(home)
     entries = {row['id'] for row in call('config_list')['data']}
-    assert entries == {'main', 'master_web'}, entries
+    assert entries == {'main', *SERVICES}, entries
     for name in sorted(entries):
         key = dict(id=name)
         doc = call('config_read', **key)
@@ -100,7 +132,7 @@ master_maxproc = 1
 def test(installed):
     service = installed / 'conf/service'
     if (installed.resolve() == Path(PREFIX).resolve() or
-            {p.name for p in service.iterdir()} != {'master_web.cf'} or
+            {p.stem for p in service.iterdir()} != set(SERVICES) or
             any((installed / 'conf/resource').iterdir())):
         raise ValueError('Use a clean, isolated installation')
     with tempfile.TemporaryDirectory(prefix='aclweb-', dir='/tmp') as tmp:
@@ -112,20 +144,26 @@ def test(installed):
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0))
             port = sock.getsockname()[1]
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1', 0))
+            ctl_port = sock.getsockname()[1]
         conf = home / 'conf'
         assert (conf / 'resource').stat().st_mode & 0o777 == 0o700
-        for name in ['main.cf', 'service/master_web.cf', 'master_web.access',
+        for name in ['main.cf', *(f'service/{s}.cf' for s in SERVICES),
+                     'master_web.access',
                      'master_web.access.deploy', 'master_web.access.configs']:
             path = conf / name
             if name.startswith('master_web.access'):
                 assert path.stat().st_mode & 0o777 == 0o600
             text = path.read_text().replace(PREFIX, str(home))
+            assert '{install_path}' not in text
+            text = text.replace('127.0.0.1:8290', f'127.0.0.1:{ctl_port}')
             path.write_text(text.replace('127.0.0.1|8088', f'127.0.0.1|{port}'))
         assert (conf / 'master_web.access.deploy').read_text().strip() == (
             f'groups local {home}/conf/resource')
         assert (conf / 'master_web.access.configs').read_text().splitlines() == [
             f'local main {home}/conf/main.cf',
-            f'local master_web {home}/conf/service/master_web.cf']
+            *(f'local {s} {home}/conf/service/{s}.cf' for s in SERVICES)]
         token = next(row.split()[4] for row in
                      (conf / 'master_web.access').read_text().splitlines()
                      if row.startswith('user admin '))

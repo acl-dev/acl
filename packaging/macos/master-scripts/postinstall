@@ -11,7 +11,8 @@ if [ -f "$conf/main.cf" ] && [ ! -L "$conf/main.cf" ] &&
 then
     install -m 600 "$conf/main.cf.default" "$conf/main.cf"
 fi
-for file in main.cf main.cf.cn service/master_web.cf; do
+for file in main.cf main.cf.cn service/master_web.cf \
+    service/master_ctld.cf service/master_monitor.cf; do
     if [ ! -e "$conf/$file" ] && [ ! -L "$conf/$file" ]; then
         install -m 600 "$conf/${file##*/}.default" "$conf/$file"
     fi

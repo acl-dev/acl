@@ -16,6 +16,18 @@ done
     cd app/master/tools/master_web
     MASTER_PATH= sh setup.sh "$stage" "$prefix"
 )
+for service in master_ctld master_monitor; do
+    source_dir=app/master/tools/$service
+    install -m 755 "$source_dir/$service" "$home/libexec/$service"
+    # Do not ship the example recipient or an external guard destination.
+    # Keep the inherited Unix listener across monitor startup.
+    sed -e 's/master_reuseport = yes/master_reuseport = no/' \
+        -e "s|{install_path}|$prefix|g" \
+        -e '/^[[:space:]]*master_notify_recipients[[:space:]]*=/d' \
+        -e 's/master.domain:8390/127.0.0.1:8390/g' \
+        "$source_dir/$service.cf" > "$conf/service/$service.cf"
+    chmod 600 "$conf/service/$service.cf"
+done
 install -m 755 packaging/master-init.sh "$home/sh/master-init.sh"
 # Enable groups only in the packages, not in standalone daemon builds.
 sed 's/^#resource_group_directory = /resource_group_directory = /' \

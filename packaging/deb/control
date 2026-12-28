@@ -94,6 +94,8 @@ function create_maintainer_scripts() {
 /opt/soft/acl-master/conf/main.cf
 /opt/soft/acl-master/conf/main.cf.cn
 /opt/soft/acl-master/conf/service/master_web.cf
+/opt/soft/acl-master/conf/service/master_ctld.cf
+/opt/soft/acl-master/conf/service/master_monitor.cf
 EOF
             # dpkg remembers deleted conffiles even on a reinstall. Keep
             # pristine copies outside the service scan and conffiles list.
@@ -109,6 +111,19 @@ EOF
             cat > "${control_dir}/preinst" <<'EOF'
 #!/bin/sh
 set -e
+# Files manually installed before these services were packaged would
+# otherwise trigger an interactive dpkg conffile prompt.
+if { [ "$1" = install ] || [ "$1" = upgrade ]; } &&
+    dpkg --compare-versions "${2:-0}" lt 3.5.5-8 &&
+    [ -d /opt/soft/acl-master/conf/service ]; then
+    cd /opt/soft/acl-master/conf/service
+    for file in master_ctld.cf master_monitor.cf; do
+        if [ -f "$file" ] && [ ! -L "$file" ]; then
+            test ! -e "$file.acl-save" && test ! -L "$file.acl-save" || exit 1
+            mv "$file" "$file.acl-save"
+        fi
+    done
+fi
 if [ "$1" = upgrade ] && dpkg --compare-versions "$2" lt 3.5.5-6 &&
     [ -d /opt/soft/acl-master/conf ]; then
     cd /opt/soft/acl-master/conf
@@ -142,8 +157,14 @@ if [ "$1" = configure ]; then
     if [ -d .acl-legacy-5 ]; then
         rmdir .acl-legacy-5
     fi
+    for file in service/master_ctld.cf service/master_monitor.cf; do
+        if [ -f "$file.acl-save" ] && [ ! -L "$file.acl-save" ]; then
+            mv -f "$file.acl-save" "$file"
+        fi
+    done
     defaults=/usr/share/acl-master/defaults
-    for file in main.cf main.cf.cn service/master_web.cf; do
+    for file in main.cf main.cf.cn service/master_web.cf \
+        service/master_ctld.cf service/master_monitor.cf; do
         if [ -L "$file" ] || { [ -e "$file" ] && [ ! -f "$file" ]; }; then
             echo "Unsafe configuration path: $PWD/$file" >&2
             exit 1
@@ -179,6 +200,15 @@ EOF
 #!/bin/sh
 set -e
 
+if { [ "$1" = abort-upgrade ] || [ "$1" = abort-install ]; } &&
+    [ -d /opt/soft/acl-master/conf ]; then
+    cd /opt/soft/acl-master/conf
+    for file in service/master_ctld.cf service/master_monitor.cf; do
+        if [ -f "$file.acl-save" ] && [ ! -L "$file.acl-save" ]; then
+            mv -f "$file.acl-save" "$file"
+        fi
+    done
+fi
 if [ "$1" = abort-upgrade ] && [ -d /opt/soft/acl-master/conf/.acl-legacy-5 ]; then
     cd /opt/soft/acl-master/conf
     for file in main.cf main.cf.cn; do
@@ -216,6 +246,8 @@ function build_acl_master() {
     cd "${TOP_DIR}"
     make -j 4
     make install_master DESTDIR="${root_dir}"
+    make -j 4 -C app/master/tools/master_ctld
+    make -j 4 -C app/master/tools/master_monitor
     make -j 4 -C app/master/tools/master_web
     sh packaging/stage-master.sh "${root_dir}"
 }
