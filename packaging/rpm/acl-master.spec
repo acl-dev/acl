@@ -1,4 +1,4 @@
-%define release_id 4
+%define release_id 5
 
 Summary: acl master framework
 Name:           acl-master
@@ -10,6 +10,7 @@ URL:            https://github.com/acl-dev/
 Packager:       Zhang Qiang <155281969@qq.com>, Wang Haibin <634648088@qq.com>
 BuildRoot:      %{_tmppath}/%{name}-%{version}-root
 Source:         http://example.com/%{name}-%{version}.tar.gz
+BuildRequires:    python3
 Requires(post):   /sbin/ldconfig
 Requires(postun): /sbin/ldconfig
 
@@ -24,17 +25,23 @@ acl master framework
 %define HAS_SYSTEMD %( if [ -f /usr/lib/systemd/systemd -a -d /usr/lib/systemd/system ]; then echo "1" ; else echo "0"; fi )
 
 make -j 4
-#make -j 4 -C lib_fiber
+make -j 4 -C app/master/tools/master_web
 
 %install
 mkdir -p $RPM_BUILD_ROOT/opt/soft/services/
 make install_master  DESTDIR=$RPM_BUILD_ROOT
-#make -C lib_fiber packinstall  DESTDIR=$RPM_BUILD_ROOT
+(cd app/master/tools/master_web && \
+    MASTER_PATH= sh setup.sh "$RPM_BUILD_ROOT" /opt/soft/acl-master)
 
 %clean
 rm -rf %{buildroot}
 
 %post
+home=/opt/soft/acl-master
+access=$home/conf/master_web.access
+if [ ! -e "$access" ]; then
+    "$home/sbin/master_web" init "$access" || exit 1
+fi
 if [ "$1" == "1" ]; then
     echo "starting acl_master ..."
     %if %HAS_SYSTEMD == 1
@@ -74,7 +81,9 @@ fi
 %defattr(-,root,root)
 /opt/soft/acl-master/bin/master_ctl
 /opt/soft/acl-master/conf/main.cf
-/opt/soft/acl-master/conf/service
+/opt/soft/acl-master/conf/main.cf.cn
+%dir /opt/soft/acl-master/conf/service
+%config(noreplace) /opt/soft/acl-master/conf/service/master_web.cf
 /opt/soft/acl-master/libexec/acl_master
 /opt/soft/acl-master/sbin
 /opt/soft/acl-master/sh
@@ -87,6 +96,9 @@ fi
 %endif
 
 %changelog
+* Mon Dec 28 2026 shuxin.zheng@qq.com 3.5.5-5
+- Package master_web and initialize credentials on the target host.
+
 * Thu Jun 12 2025 shuxin.zheng@qq.com 3.5.5-4-20250612.22
 - acl_master: set ulimit -n from 204800 to 500000.
 

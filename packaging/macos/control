@@ -149,6 +149,11 @@ function build_acl_master() {
             chmod 644 "${dst}" || true
         done
     fi
+    cd app/master/tools/master_web
+    make -j 4
+    MASTER_PATH= sh setup.sh "${root_dir}" "${real_install_path}"
+    # Installer replaces payload files on upgrade. Install defaults only once.
+    mv "${service_path}/master_web.cf" "${conf_path}/master_web.cf.default"
 }
 
 function pack() {
@@ -211,8 +216,13 @@ function pack() {
     mkdir -p "${build_dir}"
     local output_pkg="${SCRIPT_DIR}/${pkg_tag}.pkg"
 
+    set -- --root "${root_dir}"
+    if [ "${pkg_name}" = acl-master ]; then
+        set -- "$@" --scripts "${SCRIPT_DIR}/master-scripts"
+    fi
+
     pkgbuild \
-        --root "${root_dir}" \
+        "$@" \
         --identifier "${identifier}" \
         --version "${version_tag}" \
         "${output_pkg}"

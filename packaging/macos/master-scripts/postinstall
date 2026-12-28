@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+home=${3%/}/opt/soft/acl-master
+config=$home/conf/service/master_web.cf
+access=$home/conf/master_web.access
+if [ ! -e "$access" ]; then
+    "$home/sbin/master_web" init "$access"
+fi
+if [ ! -e "$config" ]; then
+    install -m 600 "$home/conf/master_web.cf.default" "$config"
+fi

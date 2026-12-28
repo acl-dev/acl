@@ -90,9 +90,17 @@ function create_maintainer_scripts() {
 
     case "${pkg_name}" in
         acl-master)
+            echo /opt/soft/acl-master/conf/service/master_web.cf \
+                > "${control_dir}/conffiles"
             cat > "${control_dir}/postinst" <<'EOF'
 #!/bin/sh
 set -e
+
+home=/opt/soft/acl-master
+access=$home/conf/master_web.access
+if [ "$1" = configure ] && [ ! -e "$access" ]; then
+    "$home/sbin/master_web" init "$access"
+fi
 
 if [ "$1" = "configure" ] && command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || true
@@ -146,6 +154,9 @@ function build_acl_master() {
     cd "${TOP_DIR}"
     make -j 4
     make install_master DESTDIR="${root_dir}"
+    cd app/master/tools/master_web
+    make -j 4
+    MASTER_PATH= sh setup.sh "${root_dir}" /opt/soft/acl-master
 }
 
 function pack() {
@@ -196,6 +207,8 @@ function pack() {
 
     if command -v fakeroot >/dev/null 2>&1; then
         (cd "${build_dir}" && fakeroot dpkg-deb --build "$(basename "${root_dir}")" "${output_deb}")
+    elif dpkg-deb --help | grep -- '--root-owner-group' >/dev/null; then
+        dpkg-deb --root-owner-group --build "${root_dir}" "${output_deb}"
     else
         echo "warning: fakeroot not found, building deb without fakeroot" >&2
         (cd "${build_dir}" && dpkg-deb --build "$(basename "${root_dir}")" "${output_deb}")
