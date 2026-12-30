@@ -486,7 +486,10 @@ private:
 	bool unzip_;                // Whether to decompress compressed data.
 	zlib_stream* zstream_;      // Decompression stream.
 	bool is_request_;           // Whether it is client request.
+#if 0
+	// Don't keep it for zlib.
 	int  gzip_header_left_;     // Remaining length of gzip header.
+#endif
 	int  last_ret_;             // Last data reading recorded return value.
 	bool head_sent_;            // Whether header has been sent.
 	bool body_finish_;          // Whether HTTP response body has been completely read.

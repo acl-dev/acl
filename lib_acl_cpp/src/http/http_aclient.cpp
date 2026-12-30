@@ -25,7 +25,9 @@ enum {
 http_aclient::http_aclient(aio_handle& handle, sslbase_conf* ssl_conf /* NULL */)
 : status_(HTTP_ACLIENT_STATUS_NONE)
 , rw_timeout_(0)
+#if 0
 , gzip_header_left_(0)
+#endif
 , keep_alive_(false)
 , unzip_(false)
 , handle_(handle)

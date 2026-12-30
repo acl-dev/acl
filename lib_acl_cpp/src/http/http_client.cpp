@@ -32,6 +32,9 @@ http_client::http_client(void)
 , unzip_(true)
 , zstream_(NULL)
 , is_request_(true)
+#if 0
+, gzip_header_left_(0)
+#endif
 , head_sent_(false)
 , body_finish_(false)
 , disconnected_(true)

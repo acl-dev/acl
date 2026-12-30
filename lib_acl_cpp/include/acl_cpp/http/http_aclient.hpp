@@ -442,7 +442,9 @@ protected:
 protected:
 	unsigned           status_;
 	int                rw_timeout_;
+#if 0
 	int                gzip_header_left_;	// Remaining bytes when gzip decompression header.
+#endif
 	bool               keep_alive_;
 	bool               unzip_;		// Whether to automatically decompress response body.
 	aio_handle&        handle_;
